@@ -85,6 +85,7 @@ class Receipt(IdMixin, TimestampMixin, Base):
 
     error_message: Mapped[str | None] = mapped_column(Text)
     attempts: Mapped[int] = mapped_column(server_default=text("0"))
+    next_attempt_at: Mapped[datetime | None]  # not before this, after a temporary failure
     processed_at: Mapped[datetime | None]
 
     items: Mapped[list["ReceiptItem"]] = relationship(

@@ -1,4 +1,4 @@
-"""FastAPI factory. One process runs the API and the bot (and later the receipt worker)."""
+"""FastAPI factory. One process runs the API, the bot and the receipt worker."""
 
 import asyncio
 import contextlib
@@ -19,6 +19,9 @@ from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.db.engine import create_engine
 from app.db.session import create_sessionmaker
+from app.receipts.pipeline import recognise
+from app.receipts.storage import LocalStorage
+from app.receipts.worker import ReceiptWorker
 
 logger = structlog.get_logger(__name__)
 
@@ -46,6 +49,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     sessionmaker = create_sessionmaker(engine)
     bot = Bot(settings.bot_token.get_secret_value())
     dispatcher = create_dispatcher(sessionmaker, settings)
+    storage = LocalStorage(settings.storage_dir)
+    worker = ReceiptWorker(
+        sessionmaker, storage, recognise, concurrency=settings.receipt_worker_concurrency
+    )
+    app.state.storage = storage
+    app.state.worker = worker
     app.state.engine = engine
     app.state.sessionmaker = sessionmaker
     app.state.bot = bot
@@ -66,8 +75,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 secret_token=settings.webhook_secret.get_secret_value(),
                 allowed_updates=dispatcher.resolve_used_update_types(),
             )
+        worker.start()
         yield
     finally:
+        await worker.stop()
         if polling:
             await _stop_polling(dispatcher, polling)
         await bot.session.close()

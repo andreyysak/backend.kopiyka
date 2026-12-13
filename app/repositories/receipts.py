@@ -1,4 +1,6 @@
-from sqlalchemy import select, update
+from datetime import timedelta
+
+from sqlalchemy import case, func, literal, or_, select, update
 from sqlalchemy.orm import selectinload
 
 from app.db.models import Receipt, ReceiptStatus
@@ -29,6 +31,7 @@ class ReceiptRepository(BaseRepository[Receipt]):
         oldest = (
             select(Receipt.id)
             .where(Receipt.status == ReceiptStatus.PENDING)
+            .where(or_(Receipt.next_attempt_at.is_(None), Receipt.next_attempt_at <= func.now()))
             .order_by(Receipt.created_at, Receipt.id)
             .limit(1)
             .with_for_update(skip_locked=True)
@@ -44,3 +47,25 @@ class ReceiptRepository(BaseRepository[Receipt]):
             statement, execution_options={"populate_existing": True}
         )
         return result.one_or_none()
+
+    async def reset_stale(self, *, older_than: timedelta, max_attempts: int) -> int:
+        """Return receipts stuck in `processing` (a crash) to the queue; give up on repeats."""
+        status_type = Receipt.status.type
+        statement = (
+            update(Receipt)
+            .where(
+                Receipt.status == ReceiptStatus.PROCESSING,
+                Receipt.updated_at < func.now() - older_than,
+            )
+            .values(
+                status=case(
+                    (Receipt.attempts >= max_attempts, literal(ReceiptStatus.FAILED, status_type)),
+                    else_=literal(ReceiptStatus.PENDING, status_type),
+                ),
+                error_message=case(
+                    (Receipt.attempts >= max_attempts, "processing_interrupted"), else_=None
+                ),
+            )
+            .returning(Receipt.id)
+        )
+        return len((await self.session.scalars(statement)).all())
