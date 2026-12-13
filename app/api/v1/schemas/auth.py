@@ -29,6 +29,29 @@ class UserUpdate(BaseModel):
         return value
 
 
+class TelegramLogin(BaseModel):
+    """Data from the Telegram Login Widget, passed through as received."""
+
+    # Unknown fields are part of the signature, so they must be kept
+    model_config = ConfigDict(extra="allow")
+
+    id: int
+    first_name: str | None = None
+    last_name: str | None = None
+    username: str | None = None
+    photo_url: str | None = None
+    auth_date: int
+    hash: str
+
+    @property
+    def language_code(self) -> None:
+        return None  # the widget does not send it
+
+    def signed_fields(self) -> dict[str, str]:
+        data = self.model_dump(exclude={"hash"}, exclude_none=True)
+        return {key: str(value) for key, value in data.items()}
+
+
 class RefreshRequest(BaseModel):
     refresh_token: str
 
@@ -39,3 +62,7 @@ class TokenPairRead(BaseModel):
     access_token: str
     refresh_token: str
     token_type: str = "bearer"
+
+
+class LoginResult(TokenPairRead):
+    user: UserRead

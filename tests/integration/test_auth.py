@@ -5,6 +5,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import telegram_auth
 from app.core.config import Settings
 from app.core.security import create_access_token, create_refresh_token
 from app.db.models import User
@@ -96,3 +97,34 @@ async def test_invalid_preferences(
 ) -> None:
     response = await client.patch("/api/v1/auth/me", json=body, headers=auth_headers)
     assert (response.status_code, response.json()["error"]["code"]) == (422, "validation_error")
+
+
+def widget_data(settings: Settings, **fields: object) -> dict[str, object]:
+    data = {"id": 555, "first_name": "Оля", "auth_date": int(datetime.now(UTC).timestamp())}
+    data |= fields
+    signed = {key: str(value) for key, value in data.items()}
+    return data | {"hash": telegram_auth.sign(signed, settings.bot_token.get_secret_value())}
+
+
+async def test_telegram_login_creates_the_user_once(
+    client: AsyncClient, settings: Settings
+) -> None:
+    first = await client.post("/api/v1/auth/telegram", json=widget_data(settings))
+    again = await client.post(
+        "/api/v1/auth/telegram", json=widget_data(settings, username="olia", extra_field="x")
+    )
+
+    assert first.status_code == again.status_code == 200
+    assert first.json()["user"]["id"] == again.json()["user"]["id"]
+    assert again.json()["user"]["username"] == "olia"
+    headers = bearer(again.json()["access_token"])
+    assert (await client.get("/api/v1/auth/me", headers=headers)).status_code == 200
+
+
+async def test_telegram_login_rejects_a_bad_hash(client: AsyncClient, settings: Settings) -> None:
+    body = widget_data(settings) | {"id": 556}
+    response = await client.post("/api/v1/auth/telegram", json=body)
+    assert (response.status_code, response.json()["error"]["code"]) == (
+        401,
+        "invalid_telegram_auth",
+    )
