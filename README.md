@@ -1,0 +1,108 @@
+# Kopiyka backend
+
+Трекер витрат: користувач надсилає фото, скріншот або PDF чека Telegram-боту, бекенд розпізнає його і створює витрату з позиціями. Цей самий API використовує веб-клієнт `frontend.kopiyka`.
+
+Задачі: Jira, проєкт **KOP**.
+
+**Зараз готово:** каркас застосунку, конфігурація, логування, моделі БД, репозиторії та бюджети. Бот запускається, але команд ще не має; розпізнавання чеків і REST API ще в роботі.
+
+## Запуск з нуля (macOS)
+
+Docker не потрібен.
+
+```bash
+git clone git@github.com:andreyysak/backend.kopiyka.git && cd backend.kopiyka
+```
+
+1. PostgreSQL 16 і uv:
+
+   ```bash
+   brew install postgresql@16 uv
+   brew services start postgresql@16
+   export PATH="$(brew --prefix postgresql@16)/bin:$PATH"   # createdb, psql
+   ```
+
+   Для розпізнавання чеків (коли з'явиться) також `brew install tesseract tesseract-lang`.
+
+2. Бази для розробки та тестів:
+
+   ```bash
+   createdb kopiyka && createdb kopiyka_test
+   ```
+
+3. Налаштування:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   Обов'язково заповніть у `.env`:
+
+   | Змінна | Значення |
+   | --- | --- |
+   | `DATABASE_URL` | замініть `YOUR_USER` на свій логін macOS (команда `whoami`) |
+   | `BOT_TOKEN` | створіть бота в [@BotFather](https://t.me/BotFather) командою `/newbot` |
+   | `JWT_SECRET` | `openssl rand -hex 32` |
+
+4. Залежності, схема БД, дефолтні категорії:
+
+   ```bash
+   uv sync
+   uv run alembic upgrade head
+   uv run python -m app.scripts.seed
+   ```
+
+5. Запуск API та бота (один процес):
+
+   ```bash
+   uv run uvicorn app.main:app --reload
+   ```
+
+   Перевірка: <http://localhost:8000/health> відповідає `{"status":"ok","db":"ok"}`, Swagger: <http://localhost:8000/docs>.
+
+Якщо змінної бракує, застосунок не стартує і називає її в помилці.
+
+## Тести та якість коду
+
+```bash
+uv run pytest                                    # усі тести
+uv run pytest tests/integration/test_budgets.py -x
+uv run ruff check . --fix && uv run ruff format .
+uv run mypy app
+uv run pre-commit install                        # перевірки перед кожним комітом
+```
+
+Тести працюють на справжньому PostgreSQL (база `kopiyka_test`), самі накатують міграції та відкочують зміни. Інше підключення: `TEST_DATABASE_URL=postgresql+asyncpg://...`. Базу, токен бота й секрет для тестів задає `tests/conftest.py`, а не `.env`.
+
+## Міграції
+
+```bash
+uv run alembic revision --autogenerate -m "опис"   # після зміни моделей
+uv run alembic upgrade head
+uv run alembic downgrade -1
+```
+
+Перегляньте згенерований файл перед комітом. Autogenerate не видаляє PostgreSQL-enum у `downgrade()`: додайте `sa.Enum(name="...").drop(op.get_bind())` вручну. Тест `test_migrations.py` падає, якщо моделі й міграції розійшлися.
+
+## Архітектура
+
+```
+app/main.py        фабрика FastAPI та lifespan: engine, бот, (згодом) воркер чеків
+app/core/          налаштування, логування, доменні винятки
+app/db/            Base, сесії, моделі
+app/repositories/  лише SQL-запити, без commit
+app/services/      бізнес-логіка, спільна для API та бота
+app/api/           роутери FastAPI, формат помилок, middleware
+app/bot/           aiogram: тонкі хендлери, middleware
+app/receipts/      сховище, екстрактори, воркер
+migrations/        Alembic
+```
+
+- API та бот викликають той самий сервісний шар; транзакцією керує запит або update.
+- Помилки API мають один формат: `{"error": {"code", "message", "details"}}`.
+- Гроші: `Decimal` / `NUMERIC(12,2)`, ніколи float. Час: `timestamptz` в UTC.
+- У prod потрібен **один** воркер uvicorn: бот живе в тому ж процесі.
+
+## Git
+
+Гілки `feature/KOP-<n>-short-name` від `develop`, PR у `develop`, реліз: `develop → main`. Ключ задачі пишіть у назві гілки та коміту.
