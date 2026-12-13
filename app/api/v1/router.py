@@ -1,8 +1,17 @@
 """Aggregates all `/api/v1` routers."""
 
+from typing import Any
+
 from fastapi import APIRouter
 
-from app.api.v1.routers import auth
+from app.api.v1.routers import auth, categories
+from app.api.v1.schemas.errors import ErrorResponse
 
-api_router = APIRouter(prefix="/api/v1")
+# Replaces FastAPI's default 422 schema, which does not match our error format
+ERRORS: dict[int | str, dict[str, Any]] = {
+    status: {"model": ErrorResponse} for status in (401, 403, 404, 409, 422)
+}
+
+api_router = APIRouter(prefix="/api/v1", responses=ERRORS)
 api_router.include_router(auth.router)
+api_router.include_router(categories.router)

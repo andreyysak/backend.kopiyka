@@ -83,3 +83,11 @@ async def user(session: AsyncSession) -> User:
 @pytest.fixture
 def auth_headers(user: User, settings: Settings) -> dict[str, str]:
     return {"Authorization": f"Bearer {create_access_token(user.id, settings)}"}
+
+
+@pytest.fixture
+async def other_user(session: AsyncSession) -> User:
+    new_user = User(telegram_id=2000, first_name="Інший")
+    session.add(new_user)
+    await session.flush()
+    return new_user

@@ -1,9 +1,9 @@
 from collections.abc import Sequence
 
-from sqlalchemy import or_, select
+from sqlalchemy import exists, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
-from app.db.models import Category
+from app.db.models import Category, Expense
 from app.repositories.base import BaseRepository
 
 
@@ -25,6 +25,11 @@ class CategoryRepository(BaseRepository[Category]):
             or_(Category.user_id.is_(None), Category.user_id == user_id),
         )
         return await self.session.scalar(query)
+
+    async def has_expenses(self, category_id: int) -> bool:
+        """Soft-deleted expenses count too: they still point at the category."""
+        query = select(exists().where(Expense.category_id == category_id))
+        return bool(await self.session.scalar(query))
 
     async def add_system(self, categories: Sequence[dict[str, str]]) -> int:
         """Insert missing system categories; return how many were added."""
