@@ -16,6 +16,7 @@ from app.api import health, webhook
 from app.api.errors import register_error_handlers
 from app.api.middleware import RequestContextMiddleware
 from app.api.v1.router import api_router
+from app.bot.notifier import BotNotifier
 from app.bot.setup import create_dispatcher
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
@@ -62,6 +63,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         sessionmaker, storage, pipeline, concurrency=settings.receipt_worker_concurrency
     )
     dispatcher = create_dispatcher(sessionmaker, settings, files=storage, queued=worker.wake)
+    worker.notifier = BotNotifier(bot, sessionmaker)
     app.state.storage = storage
     app.state.worker = worker
     app.state.engine = engine

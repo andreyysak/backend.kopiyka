@@ -2,6 +2,7 @@ import asyncio
 import hashlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import PurePath
 from typing import Any
 
@@ -11,10 +12,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.exceptions import ConflictError, NotFoundError, ValidationError
-from app.db.models import Receipt, ReceiptSource, ReceiptStatus, User
+from app.db.models import (
+    Expense,
+    ExpenseSource,
+    Receipt,
+    ReceiptExtractorName,
+    ReceiptSource,
+    ReceiptStatus,
+    User,
+)
 from app.receipts.files import prepare
 from app.receipts.storage import Storage
 from app.repositories.receipts import ReceiptRepository
+from app.services.categorizer import Categorizer
 from app.services.expenses import ExpenseService
 
 
@@ -145,6 +155,28 @@ class ReceiptService:
             receipt.tg_reply_message_id = None
         await self.session.flush()
         self._wake_worker_after_commit()
+
+    async def enter_manually(
+        self, user: User, receipt_id: int, amount: Decimal, currency: str | None = None
+    ) -> Receipt:
+        """The user types the amount of a receipt that could not be recognised."""
+        receipt = await self.get(user.id, receipt_id)
+        if receipt.status in (ReceiptStatus.PENDING, ReceiptStatus.PROCESSING):
+            raise ConflictError("Чек ще обробляється", code="receipt_processing")
+        expense = await self.receipts.expense_of(receipt.id)
+        if expense is None:
+            expense = Expense(user_id=user.id, receipt_id=receipt.id, source=ExpenseSource.RECEIPT)
+            self.session.add(expense)
+        expense.deleted_at = None
+        expense.amount = amount
+        expense.currency = currency or user.default_currency
+        if expense.category_id is None:
+            expense.category_id = await Categorizer(self.session).choose(user.id, expense.merchant)
+        receipt.status = ReceiptStatus.CONFIRMED
+        receipt.extractor = ReceiptExtractorName.MANUAL
+        receipt.error_message = None
+        await self.session.flush()
+        return await self.get(user.id, receipt_id)
 
     async def delete(self, user_id: int, receipt_id: int) -> str:
         """Remove the receipt and its expense.

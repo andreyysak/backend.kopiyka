@@ -49,6 +49,11 @@ class ReceiptRepository(BaseRepository[Receipt]):
         # The column is nullable, but the rows were selected by these ids
         return {receipt_id: expense_id for receipt_id, expense_id in rows if receipt_id}
 
+    async def expense_of(self, receipt_id: int) -> Expense | None:
+        """Deleted ones too: a receipt can never have a second expense."""
+        query = select(Expense).where(Expense.receipt_id == receipt_id)
+        return await self.session.scalar(query)
+
     async def get_by_sha256(self, user_id: int, sha256: str) -> Receipt | None:
         query = select(Receipt).where(Receipt.user_id == user_id, Receipt.sha256 == sha256)
         return await self.session.scalar(query)
