@@ -75,6 +75,7 @@ class ExpenseRepository(BaseRepository[Expense]):
                 selectinload(Expense.category),
                 selectinload(Expense.receipt).selectinload(Receipt.items),
             )
+            .execution_options(populate_existing=True)
         )
         return await self.session.scalar(query)
 
@@ -99,5 +100,6 @@ class ExpenseRepository(BaseRepository[Expense]):
             .order_by(_ORDER[sort], Expense.id.desc())  # id keeps pages stable on ties
             .limit(size)
             .offset((page - 1) * size)
+            .execution_options(populate_existing=True)
         )
         return (await self.session.scalars(query)).all(), total or 0
