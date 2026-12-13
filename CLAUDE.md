@@ -14,9 +14,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Stack
 
-Python 3.12 · **uv** · FastAPI · aiogram 3 · SQLAlchemy 2.0 async + asyncpg · Alembic · PostgreSQL 16 · Pydantic v2 / pydantic-settings · Anthropic SDK (receipt vision) · pytest + pytest-asyncio · ruff · mypy.
+Python 3.12 · **uv** · FastAPI · aiogram 3 · SQLAlchemy 2.0 async + asyncpg · Alembic · PostgreSQL 16 · Pydantic v2 / pydantic-settings · Tesseract OCR (`pytesseract`) · zxing-cpp (QR) · pypdfium2 (PDF) · pytest + pytest-asyncio · ruff · mypy.
 
-**No Docker** locally: PostgreSQL runs natively (Homebrew). No Redis/Celery.
+**No Docker** locally: PostgreSQL and Tesseract run natively (Homebrew: `tesseract`, `tesseract-lang`). No Redis/Celery.
+
+**No AI/LLM for receipt recognition** — only local libraries and our own parsing rules.
 
 ## Commands
 
@@ -34,7 +36,7 @@ uv run ruff check . --fix && uv run ruff format .
 uv run mypy app
 ```
 
-Local DB setup: `createdb kopiyka && createdb kopiyka_test`, then `cp .env.example .env` and fill `BOT_TOKEN`, `ANTHROPIC_API_KEY`.
+Local DB setup: `createdb kopiyka && createdb kopiyka_test`, then `cp .env.example .env` and fill `DATABASE_URL`, `BOT_TOKEN`, `JWT_SECRET`.
 
 ## Architecture
 
@@ -53,9 +55,9 @@ Key cross-cutting decisions:
 
 - **One process runs everything**: FastAPI, the aiogram bot (polling in dev, webhook `POST /bot/webhook` in prod) and the receipt worker all start in the `lifespan`. Production must therefore run **a single uvicorn worker**, or polling and workers get duplicated.
 - **API and bot share the service layer.** Bot handlers and API routers stay thin and call services. DB session and `user` reach bot handlers through aiogram middlewares (DI), not globals. Services raise domain exceptions from `app/core/exceptions.py`, and global handlers turn them into `{"error": {"code", "message", "details"}}`.
-- **Receipt pipeline** (KOP-5): `ReceiptService.ingest()` is the single entry point for both bot and web uploads. It sniffs the MIME type from bytes, checks the size limit, dedups by sha256 per user, normalizes HEIC and large images, saves via the `Storage` protocol (local FS now, S3 later) and creates `Receipt(status=pending)`. The worker claims jobs straight from the `receipts` table with `FOR UPDATE SKIP LOCKED` (the DB is the queue). It runs extractors in order, **QR fiscal code → LLM vision with structured output**, then merges results (QR wins for total/date), auto-categorizes, and creates `Expense` + `ReceiptItem`s. Statuses: `pending → processing → parsed → confirmed`, or `failed` / `duplicate`. Stuck `processing` jobs reset on startup; transient errors retry up to 3 times.
+- **Receipt pipeline** (KOP-5): `ReceiptService.ingest()` is the single entry point for both bot and web uploads. It sniffs the MIME type from bytes, checks the size limit, dedups by sha256 per user, normalizes HEIC and large images, saves via the `Storage` protocol (local FS now, S3 later) and creates `Receipt(status=pending)`. The worker claims jobs straight from the `receipts` table with `FOR UPDATE SKIP LOCKED` (the DB is the queue). It runs extractors in order, **QR fiscal code → OCR (PDF text layer if present, otherwise Tesseract) + rule-based parser**, then merges results (QR wins for total/date), auto-categorizes, and creates `Expense` + `ReceiptItem`s. Statuses: `pending → processing → parsed → confirmed`, or `failed` / `duplicate`. Stuck `processing` jobs reset on startup; transient errors retry up to 3 times.
 - The worker reports results through a `ReceiptNotifier` protocol. The bot implementation edits the original "⏳ Обробляю..." message, so the worker never imports aiogram.
 - **Auth**: identity comes from Telegram (`users.telegram_id`). The web client logs in with the Telegram Login Widget (HMAC check against `BOT_TOKEN`) or a one-time magic link from the bot's `/web`, and the backend issues JWT access/refresh tokens. Users only ever see their own rows; another user's resource returns 404, not 403.
 - **Money** is `NUMERIC(12,2)` + ISO currency code, `Decimal` in Python, serialized as a string. Never use float. Timestamps are `timestamptz` UTC. Analytics group by day/week/month in the **user's timezone** (`AT TIME ZONE`), and aggregations run in SQL, not Python.
-- **Tests** run on real PostgreSQL (no SQLite: JSONB, `SKIP LOCKED` and `generate_series` are needed). Each test runs in a rolled-back transaction. LLM/QR extractors are faked, and CI never makes real Anthropic calls.
+- **Tests** run on real PostgreSQL (no SQLite: JSONB, `SKIP LOCKED` and `generate_series` are needed). Each test runs in a rolled-back transaction. OCR/QR extractors are faked in pipeline tests; the receipt parser is tested on saved OCR text fixtures.
 - Keep `operation_id`s stable (`{tag}_{name}`), since the Angular client is generated from `openapi.json`.
