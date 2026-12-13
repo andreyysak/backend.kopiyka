@@ -3,7 +3,6 @@ from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import (
-    BigInteger,
     CheckConstraint,
     Enum,
     ForeignKey,
@@ -17,6 +16,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, IdMixin, TimestampMixin
 from app.db.models.category import Category
+from app.db.models.receipt import Receipt
 
 
 class ExpenseSource(enum.StrEnum):
@@ -41,11 +41,14 @@ class Expense(IdMixin, TimestampMixin, Base):
     source: Mapped[ExpenseSource] = mapped_column(
         Enum(ExpenseSource, name="expense_source", values_callable=lambda e: [i.value for i in e])
     )
-    # One expense per receipt. The foreign key is added with the `receipts` table.
-    receipt_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
+    # One expense per receipt
+    receipt_id: Mapped[int | None] = mapped_column(
+        ForeignKey("receipts.id", ondelete="SET NULL"), unique=True
+    )
     deleted_at: Mapped[datetime | None]
 
     category: Mapped[Category | None] = relationship(lazy="raise")
+    receipt: Mapped[Receipt | None] = relationship(lazy="raise")
 
 
 Index("ix_expenses_user_id_spent_at", Expense.user_id, Expense.spent_at.desc())

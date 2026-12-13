@@ -1,10 +1,20 @@
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Category, Expense, ExpenseSource, User
+from app.db.models import (
+    Category,
+    Expense,
+    ExpenseSource,
+    Receipt,
+    ReceiptItem,
+    ReceiptSource,
+    ReceiptStatus,
+    User,
+)
 
 
 async def make_user(session: AsyncSession, telegram_id: int = 1) -> User:
@@ -44,4 +54,45 @@ async def test_category_name_is_unique_per_owner(session: AsyncSession, owned: b
     await session.flush()
     session.add(Category(user_id=user_id, name="Тест"))
     with pytest.raises(IntegrityError, match="uq_categories_user_id_name"):
+        await session.flush()
+
+
+def make_receipt(user: User, sha256: str = "a" * 64) -> Receipt:
+    return Receipt(
+        user_id=user.id,
+        source=ReceiptSource.WEB,
+        storage_key="receipts/2026/12/x.jpg",
+        mime_type="image/jpeg",
+        size_bytes=1,
+        sha256=sha256,
+    )
+
+
+async def test_deleting_a_receipt_removes_items_and_unlinks_expense(session: AsyncSession) -> None:
+    user = await make_user(session)
+    receipt = make_receipt(user)
+    receipt.items = [ReceiptItem(position=1, name="Хліб", total=Decimal("32.00"))]
+    session.add(receipt)
+    await session.flush()
+    assert (receipt.status, receipt.attempts) == (ReceiptStatus.PENDING, 0)
+    expense = make_expense(user)
+    expense.receipt_id = receipt.id
+    session.add(expense)
+    await session.flush()
+
+    await session.delete(receipt)
+    await session.flush()
+
+    assert await session.scalar(select(func.count()).select_from(ReceiptItem)) == 0
+    await session.refresh(expense)
+    assert expense.receipt_id is None
+
+
+async def test_same_file_is_unique_per_user(session: AsyncSession) -> None:
+    user = await make_user(session)
+    session.add(make_receipt(user))
+    session.add(make_receipt(await make_user(session, telegram_id=2)))  # other user: fine
+    await session.flush()
+    session.add(make_receipt(user))
+    with pytest.raises(IntegrityError, match="uq_receipts_user_id_sha256"):
         await session.flush()
