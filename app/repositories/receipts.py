@@ -1,9 +1,10 @@
+from collections.abc import Sequence
 from datetime import timedelta
 
 from sqlalchemy import case, func, literal, or_, select, update
 from sqlalchemy.orm import selectinload
 
-from app.db.models import Receipt, ReceiptStatus
+from app.db.models import Expense, Receipt, ReceiptStatus
 from app.repositories.base import BaseRepository
 
 
@@ -15,8 +16,38 @@ class ReceiptRepository(BaseRepository[Receipt]):
             select(Receipt)
             .where(Receipt.id == receipt_id, Receipt.user_id == user_id)
             .options(selectinload(Receipt.items))
+            .execution_options(populate_existing=True)
         )
         return await self.session.scalar(query)
+
+    async def search(
+        self, user_id: int, *, status: ReceiptStatus | None, page: int, size: int
+    ) -> tuple[Sequence[Receipt], int]:
+        conditions = [Receipt.user_id == user_id]
+        if status is not None:
+            conditions.append(Receipt.status == status)
+        total = await self.session.scalar(
+            select(func.count()).select_from(Receipt).where(*conditions)
+        )
+        query = (
+            select(Receipt)
+            .where(*conditions)
+            .options(selectinload(Receipt.items))
+            .order_by(Receipt.created_at.desc(), Receipt.id.desc())
+            .limit(size)
+            .offset((page - 1) * size)
+            .execution_options(populate_existing=True)
+        )
+        return (await self.session.scalars(query)).all(), total or 0
+
+    async def expense_ids(self, receipt_ids: Sequence[int]) -> dict[int, int]:
+        """receipt id -> id of its expense, for those that still have one."""
+        query = select(Expense.receipt_id, Expense.id).where(
+            Expense.receipt_id.in_(receipt_ids), Expense.deleted_at.is_(None)
+        )
+        rows = (await self.session.execute(query)).all()
+        # The column is nullable, but the rows were selected by these ids
+        return {receipt_id: expense_id for receipt_id, expense_id in rows if receipt_id}
 
     async def get_by_sha256(self, user_id: int, sha256: str) -> Receipt | None:
         query = select(Receipt).where(Receipt.user_id == user_id, Receipt.sha256 == sha256)

@@ -1,18 +1,21 @@
 import asyncio
 import hashlib
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import PurePath
+from typing import Any
 
 from sqlalchemy import event
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.core.exceptions import ValidationError
-from app.db.models import Receipt, ReceiptSource, User
+from app.core.exceptions import ConflictError, NotFoundError, ValidationError
+from app.db.models import Receipt, ReceiptSource, ReceiptStatus, User
 from app.receipts.files import prepare
 from app.receipts.storage import Storage
 from app.repositories.receipts import ReceiptRepository
+from app.services.expenses import ExpenseService
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +91,66 @@ class ReceiptService:
             raise
         self._wake_worker_after_commit()
         return IngestResult(receipt, is_duplicate=False)
+
+    async def get(self, user_id: int, receipt_id: int) -> Receipt:
+        """With items. Someone else's receipt does not exist for this user."""
+        receipt = await self.receipts.get_for_user(receipt_id, user_id)
+        if receipt is None:
+            raise NotFoundError("Чек не знайдено", code="receipt_not_found")
+        return receipt
+
+    async def search(
+        self, user_id: int, *, status: ReceiptStatus | None, page: int, size: int
+    ) -> tuple[Sequence[Receipt], int]:
+        return await self.receipts.search(user_id, status=status, page=page, size=size)
+
+    async def expense_id(self, receipt: Receipt) -> int | None:
+        return (await self.receipts.expense_ids([receipt.id])).get(receipt.id)
+
+    async def confirm(
+        self, user_id: int, receipt_id: int, changes: Mapping[str, Any] | None = None
+    ) -> Receipt:
+        """The user agrees with the result, possibly after correcting the expense."""
+        receipt = await self.get(user_id, receipt_id)
+        expense_id = await self.expense_id(receipt)
+        confirmable = (ReceiptStatus.PARSED, ReceiptStatus.CONFIRMED)
+        if expense_id is None or receipt.status not in confirmable:
+            raise ConflictError("Цей чек нема чого підтверджувати", code="receipt_not_parsed")
+        if changes:
+            await ExpenseService(self.session).update(user_id, expense_id, changes)
+        receipt.status = ReceiptStatus.CONFIRMED
+        await self.session.flush()
+        return await self.get(user_id, receipt_id)
+
+    async def reprocess(self, user_id: int, receipt_id: int) -> Receipt:
+        """Recognise the stored file again."""
+        receipt = await self.get(user_id, receipt_id)
+        busy = (ReceiptStatus.PENDING, ReceiptStatus.PROCESSING, ReceiptStatus.CONFIRMED)
+        if receipt.status in busy:
+            raise ConflictError(
+                "Цей чек зараз не можна обробити повторно", code="receipt_not_reprocessable"
+            )
+        receipt.status = ReceiptStatus.PENDING
+        receipt.attempts = 0
+        receipt.error_message = None
+        receipt.next_attempt_at = None
+        await self.session.flush()
+        self._wake_worker_after_commit()
+        return await self.get(user_id, receipt_id)
+
+    async def delete(self, user_id: int, receipt_id: int) -> str:
+        """Remove the receipt and its expense.
+
+        Returns the storage key: delete the file only after the transaction is committed.
+        """
+        receipt = await self.get(user_id, receipt_id)
+        if receipt.status == ReceiptStatus.PROCESSING:
+            raise ConflictError("Чек ще обробляється", code="receipt_processing")
+        if expense_id := await self.expense_id(receipt):
+            await ExpenseService(self.session).delete(user_id, expense_id)
+        storage_key = receipt.storage_key
+        await self.receipts.delete(receipt)
+        return storage_key
 
     def _wake_worker_after_commit(self) -> None:
         # Earlier would be useless: the worker cannot see an uncommitted row

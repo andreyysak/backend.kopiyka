@@ -11,7 +11,9 @@ from app.core.exceptions import UnauthorizedError
 from app.core.security import TokenType, decode_token
 from app.db.models import User
 from app.db.session import get_session
+from app.receipts.storage import LocalStorage, Storage
 from app.services.auth import AuthService
+from app.services.receipts import ReceiptService
 
 
 def get_app_settings(request: Request) -> Settings:
@@ -39,3 +41,20 @@ async def get_current_user(
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def get_storage(settings: SettingsDep) -> Storage:
+    return LocalStorage(settings.storage_dir)
+
+
+StorageDep = Annotated[Storage, Depends(get_storage)]
+
+
+def get_receipt_service(
+    request: Request, session: SessionDep, settings: SettingsDep, storage: StorageDep
+) -> ReceiptService:
+    worker = getattr(request.app.state, "worker", None)  # absent in tests
+    return ReceiptService(session, storage, settings, worker.wake if worker else None)
+
+
+ReceiptServiceDep = Annotated[ReceiptService, Depends(get_receipt_service)]

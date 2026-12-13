@@ -132,6 +132,7 @@ class RecognitionService:
             expense = Expense(user_id=user.id, receipt_id=receipt.id, source=ExpenseSource.RECEIPT)
             self.session.add(expense)
         assert found.total is not None
+        expense.deleted_at = None  # processing is only ever asked for by the user
         expense.amount = found.total
         # The currency printed on the receipt; the user's own only when none could be told
         expense.currency = found.currency or user.default_currency
