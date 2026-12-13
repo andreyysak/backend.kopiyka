@@ -1,0 +1,113 @@
+"""FastAPI factory. One process runs the API and the bot (and later the receipt worker)."""
+
+import asyncio
+import contextlib
+from collections.abc import AsyncIterator
+
+import structlog
+from aiogram import Bot, Dispatcher
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.routing import APIRoute
+
+from app.api import health, webhook
+from app.api.errors import register_error_handlers
+from app.api.middleware import RequestContextMiddleware
+from app.api.v1.router import api_router
+from app.bot.setup import create_dispatcher
+from app.core.config import Settings, get_settings
+from app.core.logging import configure_logging
+from app.db.engine import create_engine
+from app.db.session import create_sessionmaker
+
+logger = structlog.get_logger(__name__)
+
+
+def _log_polling_exit(task: asyncio.Task[None]) -> None:
+    if not task.cancelled() and (error := task.exception()):
+        logger.error("bot_polling_crashed", exc_info=error)
+
+
+async def _stop_polling(dispatcher: Dispatcher, task: asyncio.Task[None]) -> None:
+    if not task.done():
+        try:
+            await dispatcher.stop_polling()
+        except RuntimeError:  # the task has not started polling yet
+            task.cancel()
+    # A crash is already logged by the done callback
+    with contextlib.suppress(asyncio.CancelledError, Exception):
+        await task
+
+
+@contextlib.asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    settings: Settings = app.state.settings
+    engine = create_engine(settings.database_url)
+    sessionmaker = create_sessionmaker(engine)
+    bot = Bot(settings.bot_token.get_secret_value())
+    dispatcher = create_dispatcher(sessionmaker)
+    app.state.engine = engine
+    app.state.sessionmaker = sessionmaker
+    app.state.bot = bot
+    app.state.dispatcher = dispatcher
+
+    polling: asyncio.Task[None] | None = None
+    try:
+        if settings.bot_mode == "polling":
+            # Signals belong to uvicorn; the bot session is closed below
+            polling = asyncio.create_task(
+                dispatcher.start_polling(
+                    bot, handle_signals=False, close_bot_session=False
+                )
+            )
+            polling.add_done_callback(_log_polling_exit)
+        else:
+            assert settings.webhook_base_url and settings.webhook_secret
+            await bot.set_webhook(
+                settings.webhook_base_url.rstrip("/") + webhook.WEBHOOK_PATH,
+                secret_token=settings.webhook_secret.get_secret_value(),
+                allowed_updates=dispatcher.resolve_used_update_types(),
+            )
+        yield
+    finally:
+        if polling:
+            await _stop_polling(dispatcher, polling)
+        await bot.session.close()
+        await engine.dispose()
+
+
+def _operation_id(route: APIRoute) -> str:
+    """Stable ids `{tag}_{name}`: the Angular client is generated from them."""
+    return f"{route.tags[0]}_{route.name}" if route.tags else route.name
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    configure_logging(settings.env)
+
+    app = FastAPI(
+        title="Kopiyka API",
+        lifespan=lifespan,
+        generate_unique_id_function=_operation_id,
+    )
+    app.state.settings = settings
+
+    # The last middleware added is the outermost: CORS also covers 500 responses
+    app.add_middleware(RequestContextMiddleware)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["X-Request-ID"],
+    )
+    register_error_handlers(app)
+
+    app.include_router(health.router)
+    app.include_router(api_router)
+    if settings.bot_mode == "webhook":
+        app.include_router(webhook.router)
+    return app
+
+
+app = create_app()
