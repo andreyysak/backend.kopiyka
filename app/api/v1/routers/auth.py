@@ -25,7 +25,7 @@ def _login_result(tokens: TokenPair, user: User) -> LoginResult:
     )
 
 
-@router.post("/telegram")
+@router.post("/telegram", name="telegram_login")
 async def telegram(body: TelegramLogin, session: SessionDep, settings: SettingsDep) -> LoginResult:
     tokens, user = await AuthService(session, settings).login_with_telegram(
         body, body.signed_fields(), body.hash

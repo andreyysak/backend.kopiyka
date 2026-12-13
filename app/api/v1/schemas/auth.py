@@ -6,11 +6,11 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 class UserRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: int
-    telegram_id: int
-    username: str | None
-    first_name: str | None
-    last_name: str | None
+    id: int = Field(examples=[1])
+    telegram_id: int = Field(examples=[123456789])
+    username: str | None = Field(examples=["olia"])
+    first_name: str | None = Field(examples=["Оля"])
+    last_name: str | None = Field(examples=["Коваль"])
     timezone: str = Field(examples=["Europe/Bratislava"])
     default_currency: str = Field(examples=["EUR"])
 
