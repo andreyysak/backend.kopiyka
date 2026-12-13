@@ -17,7 +17,7 @@ async def client(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[AsyncClient]:
         await asyncio.Event().wait()  # never talk to Telegram
 
     monkeypatch.setattr(Dispatcher, "start_polling", fake_polling)
-    app = create_app(Settings())  # type: ignore[call-arg]
+    app = create_app(Settings())
 
     @app.get("/boom-domain")
     async def boom_domain() -> None:
@@ -54,9 +54,7 @@ async def test_health(client: AsyncClient) -> None:
         ("/missing", 404, "not_found"),
     ],
 )
-async def test_error_format(
-    client: AsyncClient, path: str, status: int, code: str
-) -> None:
+async def test_error_format(client: AsyncClient, path: str, status: int, code: str) -> None:
     response = await client.get(path, headers={"Origin": "http://localhost:4200"})
     assert response.status_code == status
     error = response.json()["error"]

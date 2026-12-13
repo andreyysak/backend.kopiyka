@@ -56,12 +56,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _require_webhook_settings(self) -> Self:
-        if self.bot_mode == "webhook" and not (
-            self.webhook_base_url and self.webhook_secret
-        ):
-            raise ValueError(
-                "BOT_MODE=webhook requires WEBHOOK_BASE_URL and WEBHOOK_SECRET"
-            )
+        if self.bot_mode == "webhook" and not (self.webhook_base_url and self.webhook_secret):
+            raise ValueError("BOT_MODE=webhook requires WEBHOOK_BASE_URL and WEBHOOK_SECRET")
         return self
 
 
@@ -72,13 +68,12 @@ class ConfigError(RuntimeError):
 @lru_cache
 def get_settings() -> Settings:
     try:
-        return Settings()  # type: ignore[call-arg]
+        return Settings()
     except ValidationError as exc:
         problems = [
             f"  {'.'.join(str(part) for part in error['loc']).upper() or 'CONFIG'}: {error['msg']}"
             for error in exc.errors()
         ]
         raise ConfigError(
-            "Invalid configuration, check .env (see .env.example):\n"
-            + "\n".join(problems)
+            "Invalid configuration, check .env (see .env.example):\n" + "\n".join(problems)
         ) from None

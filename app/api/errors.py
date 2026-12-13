@@ -44,9 +44,7 @@ async def _handle_validation_error(_: Request, exc: Exception) -> JSONResponse:
         {"loc": list(error["loc"]), "msg": error["msg"], "type": error["type"]}
         for error in exc.errors()
     ]
-    return error_response(
-        422, "validation_error", "Некоректні дані", {"errors": errors}
-    )
+    return error_response(422, "validation_error", "Некоректні дані", {"errors": errors})
 
 
 async def _handle_http_error(_: Request, exc: Exception) -> JSONResponse:

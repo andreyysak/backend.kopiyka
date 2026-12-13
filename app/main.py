@@ -56,9 +56,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         if settings.bot_mode == "polling":
             # Signals belong to uvicorn; the bot session is closed below
             polling = asyncio.create_task(
-                dispatcher.start_polling(
-                    bot, handle_signals=False, close_bot_session=False
-                )
+                dispatcher.start_polling(bot, handle_signals=False, close_bot_session=False)
             )
             polling.add_done_callback(_log_polling_exit)
         else:

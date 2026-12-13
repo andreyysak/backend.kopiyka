@@ -45,9 +45,7 @@ class RequestContextMiddleware:
                 logger.exception("unhandled_error")
                 if response_started:
                     raise
-                response = error_response(
-                    500, "internal_error", "Внутрішня помилка сервера"
-                )
+                response = error_response(500, "internal_error", "Внутрішня помилка сервера")
                 await response(scope, receive, send_with_id)
             finally:
                 logger.info(
