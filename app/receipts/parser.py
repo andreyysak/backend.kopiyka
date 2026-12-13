@@ -156,7 +156,7 @@ def _purchase_time(folded: list[str], currency: str | None) -> datetime | None:
                     int(year),
                     int(iso_month or month),
                     int(iso_day or day),
-                    int(hour or 0),
+                    int(hour or 12),
                     int(minute or 0),
                     int(second or 0),
                 )

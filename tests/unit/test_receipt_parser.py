@@ -30,7 +30,7 @@ def money(*values: str) -> list[Decimal]:
             "COOP Jednota",
             "23.22",
             "EUR",
-            "2026-12-10 00:00:00",
+            "2026-12-10 12:00:00",
             ["1.49", "3.29", "17.99", "0.30", "0.15"],
         ),
         # ...here as "124", and one item price is unreadable
