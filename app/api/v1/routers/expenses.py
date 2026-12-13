@@ -1,11 +1,13 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Query, status
+from fastapi.responses import StreamingResponse
 
 from app.api.deps import CurrentUser, SessionDep
 from app.api.v1.schemas.expenses import (
     ExpenseCreate,
     ExpenseDetail,
+    ExpenseFilterParams,
     ExpenseListParams,
     ExpensePage,
     ExpenseRead,
@@ -13,6 +15,7 @@ from app.api.v1.schemas.expenses import (
 )
 from app.db.models import Expense
 from app.services.expenses import ExpenseService
+from app.services.export import csv_chunks
 
 router = APIRouter(prefix="/expenses", tags=["expenses"])
 
@@ -35,6 +38,24 @@ async def list_expenses(
 @router.post("", response_model=ExpenseDetail, status_code=status.HTTP_201_CREATED)
 async def create_expense(body: ExpenseCreate, user: CurrentUser, session: SessionDep) -> Expense:
     return await ExpenseService(session).create(user, **body.model_dump())
+
+
+# Declared before "/{expense_id}", which would otherwise capture this path
+@router.get(
+    "/export.csv",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/csv": {"schema": {"type": "string"}}}}},
+)
+async def export_csv(
+    params: Annotated[ExpenseFilterParams, Query()], user: CurrentUser, session: SessionDep
+) -> StreamingResponse:
+    # Rows are read here: the database session is closed before the body is streamed
+    expenses = await ExpenseService(session).list_all(user.id, params.filters(), sort=params.sort)
+    return StreamingResponse(
+        csv_chunks(expenses, user.timezone),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="expenses.csv"'},
+    )
 
 
 @router.get("/{expense_id}", response_model=ExpenseDetail)

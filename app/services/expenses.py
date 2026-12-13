@@ -28,6 +28,11 @@ class ExpenseService:
     ) -> tuple[Sequence[Expense], int]:
         return await self.expenses.search(user_id, filters, sort=sort, page=page, size=size)
 
+    async def list_all(
+        self, user_id: int, filters: ExpenseFilters, *, sort: ExpenseSort
+    ) -> Sequence[Expense]:
+        return await self.expenses.list_all(user_id, filters, sort=sort)
+
     async def get(self, user_id: int, expense_id: int) -> Expense:
         """With category and receipt. Someone else's expense does not exist for this user."""
         expense = await self.expenses.get_for_user(expense_id, user_id)

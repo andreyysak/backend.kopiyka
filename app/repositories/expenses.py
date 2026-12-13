@@ -79,6 +79,18 @@ class ExpenseRepository(BaseRepository[Expense]):
         )
         return await self.session.scalar(query)
 
+    async def list_all(
+        self, user_id: int, filters: ExpenseFilters, *, sort: ExpenseSort
+    ) -> Sequence[Expense]:
+        """Every match with its category, for export."""
+        query = (
+            select(Expense)
+            .where(*_conditions(user_id, filters))
+            .options(selectinload(Expense.category))
+            .order_by(_ORDER[sort], Expense.id.desc())
+        )
+        return (await self.session.scalars(query)).all()
+
     async def search(
         self,
         user_id: int,
