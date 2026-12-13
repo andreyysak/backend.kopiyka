@@ -33,7 +33,7 @@ class Settings(BaseSettings):
     max_upload_mb: int = Field(default=20, gt=0)
 
     receipt_worker_concurrency: int = Field(default=2, gt=0)
-    ocr_languages: str = "ukr+eng"
+    ocr_languages: str = "ukr+eng+slk+ces+pol"
     tesseract_cmd: str = "tesseract"
 
     # Personal monobank API: for the owner only (bank terms), so it lives here, not in the DB

@@ -23,6 +23,7 @@ dependencies = [
     "filetype>=1.2.0",
     "zxing-cpp>=3.2.2",
     "pypdfium2>=5.15.2",
+    "pytesseract>=0.3.13",
 ]
 
 [dependency-groups]
@@ -55,5 +56,5 @@ plugins = ["pydantic.mypy"]
 files = ["app"]
 
 [[tool.mypy.overrides]]
-module = ["filetype", "pypdfium2"]  # ship without type hints
+module = ["filetype", "pypdfium2", "pytesseract"]  # ship without type hints
 ignore_missing_imports = true
