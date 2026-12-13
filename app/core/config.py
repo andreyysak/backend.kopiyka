@@ -36,6 +36,11 @@ class Settings(BaseSettings):
     ocr_languages: str = "ukr+eng"
     tesseract_cmd: str = "tesseract"
 
+    # Personal monobank API: for the owner only (bank terms), so it lives here, not in the DB
+    monobank_token: SecretStr | None = None
+    monobank_telegram_id: int | None = None  # whose expenses these are
+    monobank_sync_minutes: int = Field(default=10, gt=0)
+
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:4200"]
     frontend_url: str = "http://localhost:4200"
 
@@ -58,6 +63,12 @@ class Settings(BaseSettings):
     def _require_webhook_settings(self) -> Self:
         if self.bot_mode == "webhook" and not (self.webhook_base_url and self.webhook_secret):
             raise ValueError("BOT_MODE=webhook requires WEBHOOK_BASE_URL and WEBHOOK_SECRET")
+        return self
+
+    @model_validator(mode="after")
+    def _require_both_monobank_settings(self) -> Self:
+        if (self.monobank_token is None) != (self.monobank_telegram_id is None):
+            raise ValueError("set both MONOBANK_TOKEN and MONOBANK_TELEGRAM_ID, or neither")
         return self
 
 
