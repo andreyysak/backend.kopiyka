@@ -45,7 +45,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = create_engine(settings.database_url)
     sessionmaker = create_sessionmaker(engine)
     bot = Bot(settings.bot_token.get_secret_value())
-    dispatcher = create_dispatcher(sessionmaker)
+    dispatcher = create_dispatcher(sessionmaker, settings)
     app.state.engine = engine
     app.state.sessionmaker = sessionmaker
     app.state.bot = bot

@@ -16,7 +16,7 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import pool
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 
 @pytest.fixture(scope="session")
@@ -31,14 +31,21 @@ def schema(alembic_config: Config) -> None:
 
 
 @pytest.fixture
-async def session(schema: None) -> AsyncIterator[AsyncSession]:
-    """A session whose changes are rolled back after the test, commits included."""
+async def sessionmaker(schema: None) -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+    """Sessions sharing one transaction that is rolled back after the test, commits included."""
     engine = create_async_engine(os.environ["DATABASE_URL"], poolclass=pool.NullPool)
     async with engine.connect() as connection:
         transaction = await connection.begin()
-        async with AsyncSession(
+        yield async_sessionmaker(
             bind=connection, expire_on_commit=False, join_transaction_mode="create_savepoint"
-        ) as db_session:
-            yield db_session
+        )
         await transaction.rollback()
     await engine.dispose()
+
+
+@pytest.fixture
+async def session(
+    sessionmaker: async_sessionmaker[AsyncSession],
+) -> AsyncIterator[AsyncSession]:
+    async with sessionmaker() as db_session:
+        yield db_session
