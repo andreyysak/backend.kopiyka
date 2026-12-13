@@ -1,5 +1,9 @@
+import hashlib
+import secrets
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import timedelta
+from urllib.parse import urlencode
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -8,8 +12,15 @@ from app.core.config import Settings
 from app.core.exceptions import UnauthorizedError
 from app.core.security import TokenType, create_access_token, create_refresh_token, decode_token
 from app.db.models import User
+from app.repositories.login_tokens import LoginTokenRepository
 from app.repositories.users import UserRepository
 from app.services.users import TelegramProfile, UserService
+
+LOGIN_LINK_TTL = timedelta(minutes=5)
+
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,6 +32,7 @@ class TokenPair:
 class AuthService:
     def __init__(self, session: AsyncSession, settings: Settings) -> None:
         self.users = UserRepository(session)
+        self.login_tokens = LoginTokenRepository(session)
         self.settings = settings
 
     def issue_tokens(self, user: User) -> TokenPair:
@@ -28,6 +40,20 @@ class AuthService:
             create_access_token(user.id, self.settings),
             create_refresh_token(user.id, self.settings),
         )
+
+    async def create_login_link(self, user: User) -> str:
+        """A one-time link to the web client, valid for five minutes."""
+        token = secrets.token_urlsafe(32)
+        await self.login_tokens.create(user.id, _hash(token), ttl=LOGIN_LINK_TTL)
+        base = self.settings.frontend_url.rstrip("/")
+        return f"{base}/auth/callback?{urlencode({'token': token})}"
+
+    async def login_with_link_token(self, token: str) -> tuple[TokenPair, User]:
+        user_id = await self.login_tokens.consume(_hash(token))
+        if user_id is None:
+            raise UnauthorizedError(code="invalid_login_token")
+        user = await self.get_active_user(user_id)
+        return self.issue_tokens(user), user
 
     async def login_with_telegram(
         self, profile: TelegramProfile, signed_fields: Mapping[str, str], received_hash: str

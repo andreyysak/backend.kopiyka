@@ -3,6 +3,7 @@
 from app.db.models.budget import Budget, BudgetPeriod
 from app.db.models.category import Category
 from app.db.models.expense import Expense, ExpenseSource
+from app.db.models.login_token import LoginToken
 from app.db.models.receipt import (
     Receipt,
     ReceiptExtractorName,
@@ -18,6 +19,7 @@ __all__ = [
     "Category",
     "Expense",
     "ExpenseSource",
+    "LoginToken",
     "Receipt",
     "ReceiptExtractorName",
     "ReceiptItem",

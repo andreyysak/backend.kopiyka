@@ -5,6 +5,7 @@ from app.api.v1.schemas.auth import (
     LoginResult,
     RefreshRequest,
     TelegramLogin,
+    TokenLogin,
     TokenPairRead,
     UserRead,
     UserUpdate,
@@ -29,6 +30,12 @@ async def telegram(body: TelegramLogin, session: SessionDep, settings: SettingsD
     tokens, user = await AuthService(session, settings).login_with_telegram(
         body, body.signed_fields(), body.hash
     )
+    return _login_result(tokens, user)
+
+
+@router.post("/token-login")
+async def token_login(body: TokenLogin, session: SessionDep, settings: SettingsDep) -> LoginResult:
+    tokens, user = await AuthService(session, settings).login_with_link_token(body.token)
     return _login_result(tokens, user)
 
 
