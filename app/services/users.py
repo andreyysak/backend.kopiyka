@@ -38,6 +38,16 @@ class UserService:
             language_code=profile.language_code,
         )
 
+    async def update_preferences(
+        self, user: User, *, timezone: str | None = None, default_currency: str | None = None
+    ) -> User:
+        if timezone is not None:
+            user.timezone = timezone
+        if default_currency is not None:
+            user.default_currency = default_currency
+        await self.users.session.flush()
+        return user
+
     @staticmethod
     def _is_current(user: User, profile: TelegramProfile) -> bool:
         return (

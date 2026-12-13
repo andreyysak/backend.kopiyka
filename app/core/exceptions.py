@@ -21,6 +21,12 @@ class AppError(Exception):
         super().__init__(self.message)
 
 
+class UnauthorizedError(AppError):
+    status_code = 401
+    default_code = "unauthorized"
+    default_message = "Потрібна авторизація"
+
+
 class NotFoundError(AppError):
     status_code = 404
     default_code = "not_found"

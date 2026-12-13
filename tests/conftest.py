@@ -15,8 +15,15 @@ from collections.abc import AsyncIterator
 import pytest
 from alembic import command
 from alembic.config import Config
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from app.core.config import Settings
+from app.core.security import create_access_token
+from app.db.models import User
+from app.db.session import get_session
+from app.main import create_app
 
 
 @pytest.fixture(scope="session")
@@ -49,3 +56,30 @@ async def session(
 ) -> AsyncIterator[AsyncSession]:
     async with sessionmaker() as db_session:
         yield db_session
+
+
+@pytest.fixture
+def settings() -> Settings:
+    return Settings()
+
+
+@pytest.fixture
+async def client(session: AsyncSession, settings: Settings) -> AsyncIterator[AsyncClient]:
+    """API client on the test transaction. The lifespan (bot, engine) is not started."""
+    app = create_app(settings)
+    app.dependency_overrides[get_session] = lambda: session
+    async with AsyncClient(transport=ASGITransport(app), base_url="http://test") as http:
+        yield http
+
+
+@pytest.fixture
+async def user(session: AsyncSession) -> User:
+    new_user = User(telegram_id=1000, first_name="Тест")
+    session.add(new_user)
+    await session.flush()
+    return new_user
+
+
+@pytest.fixture
+def auth_headers(user: User, settings: Settings) -> dict[str, str]:
+    return {"Authorization": f"Bearer {create_access_token(user.id, settings)}"}

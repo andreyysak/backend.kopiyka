@@ -1,0 +1,26 @@
+from fastapi import APIRouter
+
+from app.api.deps import CurrentUser, SessionDep, SettingsDep
+from app.api.v1.schemas.auth import RefreshRequest, TokenPairRead, UserRead, UserUpdate
+from app.db.models import User
+from app.services.auth import AuthService, TokenPair
+from app.services.users import UserService
+
+router = APIRouter(prefix="/auth", tags=["auth"])
+
+
+@router.post("/refresh", response_model=TokenPairRead)
+async def refresh(body: RefreshRequest, session: SessionDep, settings: SettingsDep) -> TokenPair:
+    return await AuthService(session, settings).refresh(body.refresh_token)
+
+
+@router.get("/me", response_model=UserRead)
+async def me(user: CurrentUser) -> User:
+    return user
+
+
+@router.patch("/me", response_model=UserRead)
+async def update_me(body: UserUpdate, user: CurrentUser, session: SessionDep) -> User:
+    return await UserService(session).update_preferences(
+        user, timezone=body.timezone, default_currency=body.default_currency
+    )
