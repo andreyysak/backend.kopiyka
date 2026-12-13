@@ -23,7 +23,9 @@ from app.db.engine import create_engine
 from app.db.session import create_sessionmaker
 from app.monobank.client import MonobankClient
 from app.monobank.sync import MonobankSync
-from app.receipts.pipeline import recognise
+from app.receipts.extractors.ocr import OcrExtractor
+from app.receipts.extractors.qr import QrExtractor
+from app.receipts.pipeline import RecognitionPipeline
 from app.receipts.storage import LocalStorage
 from app.receipts.worker import ReceiptWorker
 
@@ -54,8 +56,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     bot = Bot(settings.bot_token.get_secret_value())
     dispatcher = create_dispatcher(sessionmaker, settings)
     storage = LocalStorage(settings.storage_dir)
+    pipeline = RecognitionPipeline(
+        [QrExtractor(), OcrExtractor(settings.ocr_languages, settings.tesseract_cmd)]
+    )
     worker = ReceiptWorker(
-        sessionmaker, storage, recognise, concurrency=settings.receipt_worker_concurrency
+        sessionmaker, storage, pipeline, concurrency=settings.receipt_worker_concurrency
     )
     app.state.storage = storage
     app.state.worker = worker

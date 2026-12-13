@@ -10,6 +10,7 @@ from app.monobank.client import Account, ClientInfo, StatementItem
 from app.repositories.bank import BankRepository
 from app.repositories.categories import CategoryRepository
 from app.repositories.expenses import ExpenseRepository
+from app.services.categorizer import Categorizer
 
 logger = structlog.get_logger(__name__)
 
@@ -25,6 +26,7 @@ class BankImportService:
         self.bank = BankRepository(session)
         self.expenses = ExpenseRepository(session)
         self.categories = CategoryRepository(session)
+        self.categorizer = Categorizer(session)
 
     async def import_statements(
         self, user: User, info: ClientInfo, statements: dict[str, list[StatementItem]]
@@ -51,6 +53,7 @@ class BankImportService:
                     continue
                 expense = None
                 if not self._is_skipped(item, account, statements, info):
+                    learned = await self.categorizer.learned(user.id, item.description[:255])
                     expense = await self.expenses.add(
                         Expense(
                             user_id=user.id,
@@ -59,7 +62,7 @@ class BankImportService:
                             spent_at=datetime.fromtimestamp(item.time, UTC),
                             merchant=item.description[:255] or None,
                             note=item.comment,
-                            category_id=category_ids.get(rules.category_name(item.mcc)),
+                            category_id=learned or category_ids.get(rules.category_name(item.mcc)),
                             source=ExpenseSource.BANK,
                         )
                     )

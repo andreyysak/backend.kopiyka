@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.db.models import Receipt, ReceiptStatus, User
 from app.receipts.errors import RecognitionError, TransientError
-from app.receipts.pipeline import recognise
+from app.receipts.pipeline import RecognitionPipeline
 from app.receipts.storage import LocalStorage
 from app.receipts.worker import Processor, ReceiptWorker
 from tests.integration.test_models import make_receipt
@@ -53,7 +53,7 @@ async def add_receipt(
     ("processor", "status", "error"),
     [
         (parse, ReceiptStatus.PARSED, None),
-        (recognise, ReceiptStatus.FAILED, "not_recognized"),
+        (RecognitionPipeline([]), ReceiptStatus.FAILED, "not_a_receipt"),
         (raising(RecognitionError("not_a_receipt")), ReceiptStatus.FAILED, "not_a_receipt"),
         (raising(KeyError("bug")), ReceiptStatus.FAILED, "internal_error"),
     ],

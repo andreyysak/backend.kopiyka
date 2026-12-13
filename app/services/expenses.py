@@ -10,12 +10,14 @@ from app.core.exceptions import NotFoundError, ValidationError
 from app.db.models import Expense, ExpenseSource, User
 from app.repositories.expenses import ExpenseFilters, ExpenseRepository, ExpenseSort
 from app.services.categories import CategoryService
+from app.services.categorizer import Categorizer
 
 
 class ExpenseService:
     def __init__(self, session: AsyncSession) -> None:
         self.expenses = ExpenseRepository(session)
         self.categories = CategoryService(session)
+        self.categorizer = Categorizer(session)
 
     async def search(
         self,
@@ -72,10 +74,14 @@ class ExpenseService:
         expense = await self.get(user_id, expense_id)
         category_id = changes.get("category_id")
         # An expense may keep its archived category, but cannot be moved into one
-        if category_id is not None and category_id != expense.category_id:
-            await self._check_category(user_id, category_id)
+        # None unless the expense is being moved into another category
+        new_category = category_id if category_id != expense.category_id else None
+        if new_category is not None:
+            await self._check_category(user_id, new_category)
         for field, value in changes.items():
             setattr(expense, field, value)
+        if new_category is not None:
+            await self.categorizer.remember(user_id, expense.merchant, new_category)
         await self.expenses.session.flush()
         return await self.get(user_id, expense_id)  # reload the category
 
