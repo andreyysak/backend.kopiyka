@@ -3,7 +3,9 @@
 import asyncio
 import contextlib
 from collections.abc import AsyncIterator
+from datetime import timedelta
 
+import httpx
 import structlog
 from aiogram import Bot, Dispatcher
 from fastapi import FastAPI
@@ -19,6 +21,8 @@ from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.db.engine import create_engine
 from app.db.session import create_sessionmaker
+from app.monobank.client import MonobankClient
+from app.monobank.sync import MonobankSync
 from app.receipts.pipeline import recognise
 from app.receipts.storage import LocalStorage
 from app.receipts.worker import ReceiptWorker
@@ -61,6 +65,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.dispatcher = dispatcher
 
     polling: asyncio.Task[None] | None = None
+    bank_sync: asyncio.Task[None] | None = None
+    bank_http = httpx.AsyncClient(timeout=30)
     try:
         if settings.bot_mode == "polling":
             # Signals belong to uvicorn; the bot session is closed below
@@ -76,8 +82,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 allowed_updates=dispatcher.resolve_used_update_types(),
             )
         worker.start()
+        if settings.monobank_token and settings.monobank_telegram_id:
+            sync = MonobankSync(
+                sessionmaker,
+                MonobankClient(settings.monobank_token, bank_http),
+                owner_telegram_id=settings.monobank_telegram_id,
+                interval=timedelta(minutes=settings.monobank_sync_minutes),
+            )
+            bank_sync = asyncio.create_task(sync.run_forever())
         yield
     finally:
+        if bank_sync:  # it mostly sleeps between rate-limited calls
+            bank_sync.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await bank_sync
+        await bank_http.aclose()
         await worker.stop()
         if polling:
             await _stop_polling(dispatcher, polling)

@@ -12,6 +12,7 @@ SOURCES = {
     ExpenseSource.MANUAL_BOT: "Бот",
     ExpenseSource.MANUAL_WEB: "Веб",
     ExpenseSource.RECEIPT: "Чек",
+    ExpenseSource.BANK: "Банк",
 }
 
 

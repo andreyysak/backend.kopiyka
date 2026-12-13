@@ -20,10 +20,13 @@ from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import Settings
-from app.core.security import create_access_token
-from app.db.models import User
-from app.db.session import get_session
-from app.main import create_app
+
+# Tests must not read the developer's .env: it holds real tokens. Set before the app is built
+Settings.model_config["env_file"] = None
+from app.core.security import create_access_token  # noqa: E402
+from app.db.models import User  # noqa: E402
+from app.db.session import get_session  # noqa: E402
+from app.main import create_app  # noqa: E402
 
 
 @pytest.fixture(scope="session")

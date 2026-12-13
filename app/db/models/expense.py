@@ -23,6 +23,7 @@ class ExpenseSource(enum.StrEnum):
     MANUAL_BOT = "manual_bot"
     MANUAL_WEB = "manual_web"
     RECEIPT = "receipt"
+    BANK = "bank"
 
 
 class Expense(IdMixin, TimestampMixin, Base):

@@ -2207,7 +2207,8 @@
         "enum": [
           "manual_bot",
           "manual_web",
-          "receipt"
+          "receipt",
+          "bank"
         ],
         "title": "ExpenseSource"
       },
