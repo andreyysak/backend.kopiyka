@@ -130,13 +130,21 @@ class ReceiptService:
             raise ConflictError(
                 "Цей чек зараз не можна обробити повторно", code="receipt_not_reprocessable"
             )
+        await self.requeue(receipt)
+        return await self.get(user_id, receipt_id)
+
+    async def requeue(self, receipt: Receipt, tg_meta: TelegramMeta | None = None) -> None:
+        """Back to the worker; with `tg_meta`, the result goes to that newer message."""
         receipt.status = ReceiptStatus.PENDING
         receipt.attempts = 0
         receipt.error_message = None
         receipt.next_attempt_at = None
+        if tg_meta:
+            receipt.tg_chat_id = tg_meta.chat_id
+            receipt.tg_message_id = tg_meta.message_id
+            receipt.tg_reply_message_id = None
         await self.session.flush()
         self._wake_worker_after_commit()
-        return await self.get(user_id, receipt_id)
 
     async def delete(self, user_id: int, receipt_id: int) -> str:
         """Remove the receipt and its expense.

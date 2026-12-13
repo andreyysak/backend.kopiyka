@@ -54,7 +54,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     engine = create_engine(settings.database_url)
     sessionmaker = create_sessionmaker(engine)
     bot = Bot(settings.bot_token.get_secret_value())
-    dispatcher = create_dispatcher(sessionmaker, settings)
     storage = LocalStorage(settings.storage_dir)
     pipeline = RecognitionPipeline(
         [QrExtractor(), OcrExtractor(settings.ocr_languages, settings.tesseract_cmd)]
@@ -62,6 +61,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     worker = ReceiptWorker(
         sessionmaker, storage, pipeline, concurrency=settings.receipt_worker_concurrency
     )
+    dispatcher = create_dispatcher(sessionmaker, settings, files=storage, queued=worker.wake)
     app.state.storage = storage
     app.state.worker = worker
     app.state.engine = engine

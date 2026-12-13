@@ -72,6 +72,8 @@ class Receipt(IdMixin, TimestampMixin, Base):
     tg_file_unique_id: Mapped[str | None] = mapped_column(String(64))
     tg_chat_id: Mapped[int | None] = mapped_column(BigInteger)
     tg_message_id: Mapped[int | None] = mapped_column(BigInteger)
+    # The bot's "processing" reply, later edited into the result
+    tg_reply_message_id: Mapped[int | None] = mapped_column(BigInteger)
 
     extractor: Mapped[ReceiptExtractorName | None] = mapped_column(
         Enum(ReceiptExtractorName, name="receipt_extractor", values_callable=_values)
