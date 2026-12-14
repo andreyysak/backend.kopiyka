@@ -81,7 +81,7 @@ class ExpenseService:
         for field, value in changes.items():
             setattr(expense, field, value)
         if new_category is not None:
-            await self.categorizer.remember(user_id, expense.merchant, new_category)
+            await self.categorizer.remember(user_id, expense.merchant or expense.note, new_category)
         await self.expenses.session.flush()
         return await self.get(user_id, expense_id)  # reload the category
 

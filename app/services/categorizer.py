@@ -24,6 +24,31 @@ _ITEMS = {
     "Продукти": r"молок|хліб|сир|м'яс|ковбас|овоч|фрукт|яйц|mlieko|chlieb|mäso|maso|syr\b"
     r"|jogurt|kuracie|mleko|chleb|steak|coca.cola|v[íi]no|вода",
 }
+# What people write in a manual expense
+_NOTES = {
+    "Кафе та ресторани": r"кава|кофе|обід|вечеря|сніданок|піца|суші|бургер|coffee",
+    "Продукти": r"продукт|хліб|молоко|овоч|фрукт",
+    "Транспорт": r"таксі|uber|bolt|метро|автобус|трамвай|поїзд|квиток",
+    "Пальне": r"бензин|дизель|пальне|заправк",
+    "Житло та комуналка": r"оренда|комуналк|світло|інтернет|квартплат",
+    "Здоров'я": r"аптека|ліки|лікар|стоматолог|аналізи",
+    "Одяг": r"одяг|взуття|куртка|кросівк|футболк|джинс",
+    "Розваги": r"\bкіно|театр|концерт|steam",
+    "Підписки": r"netflix|spotify|youtube|icloud|підписк|chatgpt",
+    "Подарунки": r"подарун|квіти",
+    "Освіта": r"книг|курс|навчання|репетитор",
+}
+
+
+def guess_from_note(note: str) -> str | None:
+    """The first keyword or known shop in the note, as a category name."""
+    found = [
+        (match.start(), category)
+        for table in (_NOTES, _MERCHANTS)
+        for category, pattern in table.items()
+        if (match := re.search(rf"(?<!\w)(?:{pattern})", note, re.IGNORECASE))
+    ]
+    return min(found)[1] if found else None
 
 
 def merchant_key(merchant: str) -> str:
@@ -67,3 +92,18 @@ class Categorizer:
         visible = await self.categories.list_for_user(user_id)
         system = {category.name: category.id for category in visible if category.is_system}
         return system.get(guess_name(merchant, item_names)) or system.get(FALLBACK)
+
+    async def choose_for_note(self, user_id: int, note: str | None) -> int | None:
+        """For a manual expense: what the user chose for this note before, a category
+        named in it, a keyword."""
+        if category_id := await self.learned(user_id, note):
+            return category_id
+        visible = await self.categories.list_for_user(user_id)
+        by_name = {category.name: category.id for category in visible}
+        if note:
+            for name, category_id in by_name.items():
+                if re.search(rf"(?<!\w){re.escape(name)}(?!\w)", note, re.IGNORECASE):
+                    return category_id
+            if category_id := by_name.get(guess_from_note(note) or ""):
+                return category_id
+        return by_name.get(FALLBACK)

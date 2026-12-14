@@ -7,7 +7,6 @@ from collections.abc import Awaitable, Callable
 from aiogram import F, Router
 from aiogram.enums import ChatType
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
@@ -27,7 +26,6 @@ ASK_AMOUNT = "Напиши суму, наприклад 250,40 або 6.35 EUR. 
 ASK_DATE = "Напиши дату: 07.12.2026 або 07.12.2026 14:32. /cancel — скасувати."
 BAD_AMOUNT = "Не зрозумів суму. " + ASK_AMOUNT
 BAD_DATE = "Не зрозумів дату. " + ASK_DATE
-CANCELLED = "Скасовано."
 NOTHING_TO_EDIT = "Витрату цього чека вже видалено."
 
 
@@ -115,11 +113,6 @@ async def _ask(query: CallbackQuery, state: FSMContext, field: str, receipt_id: 
     await query.answer()
 
 
-async def on_cancel(message: Message, state: FSMContext) -> None:
-    await state.clear()
-    await message.answer(CANCELLED)
-
-
 async def _answer_with_card(
     message: Message, session: AsyncSession, user: User, receipt: Receipt
 ) -> None:
@@ -187,7 +180,6 @@ def create_router() -> Router:
     router = Router(name="receipt_actions")
     router.message.filter(F.chat.type == ChatType.PRIVATE)
     router.callback_query.register(on_action, ReceiptAction.filter())
-    router.message.register(on_cancel, Command("cancel"), StateFilter(Edit))
     typed = F.text & ~F.text.startswith("/")
     router.message.register(on_amount, Edit.amount, typed)
     router.message.register(on_date, Edit.date, typed)

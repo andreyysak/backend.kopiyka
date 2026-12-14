@@ -146,7 +146,9 @@ async def test_typed_amount_and_date(
     await chat.bot.press(buttons(dated)["✏️ Сума"])
     [cancelled] = await chat.bot.send("/cancel")
     assert cancelled.text == "Скасовано."
-    assert await chat.bot.send("100") == []  # nothing is being asked any more
+    await chat.bot.send("100")  # nothing is being asked any more: it is a new expense
+    amounts = await session.scalars(select(Expense.amount).order_by(Expense.id))
+    assert list(amounts) == [Decimal("6.35"), Decimal(100)]
 
 
 async def test_delete_after_asking(
