@@ -20,7 +20,13 @@ def test_operation_ids_are_stable_and_unique() -> None:
     ids = [operation["operationId"] for path in paths.values() for operation in path.values()]
 
     assert len(ids) == len(set(ids))
-    assert {"auth_me", "categories_list", "expenses_get", "expenses_export_csv"} <= set(ids)
+    assert {
+        "auth_me",
+        "categories_list",
+        "expenses_get",
+        "expenses_export_csv",
+        "analytics_summary",
+    } <= set(ids)
 
 
 async def test_cors_allows_only_configured_origins(client: AsyncClient, settings: Settings) -> None:

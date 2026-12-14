@@ -1,7 +1,7 @@
 """Spending reports, shared by the bot and the API. Periods follow the user's calendar."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
@@ -53,29 +53,86 @@ class Summary:
     change_pct: Decimal | None  # None: there was nothing to compare with
     categories: Sequence[CategoryTotal]
     other_currencies: dict[str, Decimal]
+    days_elapsed: int = 0  # how many days of the period have begun, today included
+    month_days: int | None = None  # set for the running month only: there is a forecast
+
+    @property
+    def avg_expense(self) -> Decimal:
+        return _cents(self.total / self.count) if self.count else Decimal("0.00")
+
+    @property
+    def daily_avg(self) -> Decimal:
+        return _cents(self.total / self.days_elapsed) if self.days_elapsed else Decimal("0.00")
+
+    @property
+    def forecast_month_total(self) -> Decimal | None:
+        """Straight line: the month goes on as it has so far."""
+        if self.month_days is None or not self.days_elapsed:
+            return None
+        return _cents(self.total / self.days_elapsed * self.month_days)
+
+
+def _cents(value: Decimal) -> Decimal:
+    return value.quantize(Decimal("0.01"), ROUND_HALF_UP)
 
 
 class AnalyticsService:
     def __init__(self, session: AsyncSession) -> None:
         self.analytics = AnalyticsRepository(session)
 
-    async def summary(self, user: User, period: Period, today: date | None = None) -> Summary:
-        """The current period in the user's currency; other currencies are listed apart."""
+    async def summary(
+        self,
+        user: User,
+        period: Period,
+        today: date | None = None,
+        *,
+        day: date | None = None,
+    ) -> Summary:
+        """The calendar period that contains `day` (by default the current one)."""
+        today = today or _today(user)
+        day = day or today
+        current = period_dates(period, day)
+        if current[0] <= today < current[1]:  # running: compare what has passed of both
+            previous = previous_dates(period, today)
+        else:
+            previous = period_dates(period, current[0] - timedelta(days=1))
+        summary = await self._summary(user, current, previous, today)
+        if period is Period.MONTH and current[0] <= today < current[1]:
+            summary = replace(summary, month_days=(current[1] - current[0]).days)
+        return summary
+
+    async def range_summary(
+        self, user: User, first: date, last: date, today: date | None = None
+    ) -> Summary:
+        """Any dates, both included, against the same number of days right before them."""
+        today = today or _today(user)
+        end = last + timedelta(days=1)
+        before = first - (end - first)
+        passed = min(today + timedelta(days=1), end) - first if first <= today else end - first
+        return await self._summary(user, (first, end), (before, before + passed), today)
+
+    async def _summary(
+        self,
+        user: User,
+        current: tuple[date, date],
+        previous: tuple[date, date],
+        today: date,
+    ) -> Summary:
+        """In the user's currency; other currencies are listed apart."""
         zone = ZoneInfo(user.timezone)
-        today = today or datetime.now(zone).date()
 
         def moments(dates: tuple[date, date]) -> tuple[datetime, datetime]:
             start, end = (datetime.combine(day, time.min, zone) for day in dates)
             return start, end
 
-        current, previous = period_dates(period, today), previous_dates(period, today)
         totals = await self.analytics.totals(user.id, *moments(current))
         before = await self.analytics.totals(user.id, *moments(previous))
         currency = user.default_currency
         mine = totals.get(currency, Totals())
         previous_total = before.get(currency, Totals()).total
+        days_elapsed = max(0, (min(today + timedelta(days=1), current[1]) - current[0]).days)
         change = None
-        if previous_total:
+        if previous_total and days_elapsed:  # a period still ahead has nothing to compare
             change = ((mine.total - previous_total) / previous_total * 100).quantize(
                 Decimal("0.1"), ROUND_HALF_UP
             )
@@ -94,4 +151,9 @@ class AnalyticsService:
             other_currencies={
                 code: value.total for code, value in sorted(totals.items()) if code != currency
             },
+            days_elapsed=days_elapsed,
         )
+
+
+def _today(user: User) -> date:
+    return datetime.now(ZoneInfo(user.timezone)).date()

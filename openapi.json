@@ -439,6 +439,152 @@
         ]
       }
     },
+    "/api/v1/analytics/summary": {
+      "get": {
+        "tags": [
+          "analytics"
+        ],
+        "summary": "Summary",
+        "description": "Either `period` with any `date` inside it (by default the current month),\nor `date_from` with `date_to`, both included.",
+        "operationId": "analytics_summary",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/Period"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Period"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date"
+            }
+          },
+          {
+            "name": "date_from",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "name": "date_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SummaryRead"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
     "/api/v1/categories": {
       "get": {
         "tags": [
@@ -3022,6 +3168,36 @@
         ],
         "title": "LoginResult"
       },
+      "Period": {
+        "type": "string",
+        "enum": [
+          "day",
+          "week",
+          "month"
+        ],
+        "title": "Period"
+      },
+      "PeriodRead": {
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date",
+            "title": "From"
+          },
+          "to": {
+            "type": "string",
+            "format": "date",
+            "title": "To",
+            "description": "The last day, included"
+          }
+        },
+        "type": "object",
+        "required": [
+          "from",
+          "to"
+        ],
+        "title": "PeriodRead"
+      },
       "ReceiptConfirm": {
         "properties": {
           "amount": {
@@ -3393,6 +3569,109 @@
           "refresh_token"
         ],
         "title": "RefreshRequest"
+      },
+      "SummaryRead": {
+        "properties": {
+          "period": {
+            "$ref": "#/components/schemas/PeriodRead"
+          },
+          "total": {
+            "type": "string",
+            "title": "Total",
+            "examples": [
+              "15430.20"
+            ]
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency",
+            "examples": [
+              "UAH"
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "examples": [
+              87
+            ]
+          },
+          "avg_expense": {
+            "type": "string",
+            "title": "Avg Expense",
+            "examples": [
+              "177.36"
+            ]
+          },
+          "receipts_count": {
+            "type": "integer",
+            "title": "Receipts Count",
+            "examples": [
+              41
+            ]
+          },
+          "previous_total": {
+            "type": "string",
+            "title": "Previous Total",
+            "description": "The period before; while the period is running, only the same stretch of it",
+            "examples": [
+              "13210.00"
+            ]
+          },
+          "change_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Pct",
+            "description": "null: nothing to compare with",
+            "examples": [
+              16.8
+            ]
+          },
+          "daily_avg": {
+            "type": "string",
+            "title": "Daily Avg",
+            "description": "Over the days that have begun",
+            "examples": [
+              "497.75"
+            ]
+          },
+          "forecast_month_total": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Forecast Month Total",
+            "description": "Only for the running month, otherwise null",
+            "examples": [
+              "16200.00"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "period",
+          "total",
+          "currency",
+          "count",
+          "avg_expense",
+          "receipts_count",
+          "previous_total",
+          "change_pct",
+          "daily_avg",
+          "forecast_month_total"
+        ],
+        "title": "SummaryRead",
+        "description": "Money is a string with two decimals, in the user's default currency only."
       },
       "TelegramLogin": {
         "properties": {
