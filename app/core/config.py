@@ -41,6 +41,13 @@ class Settings(BaseSettings):
     monobank_telegram_id: int | None = None  # whose expenses these are
     monobank_sync_minutes: int = Field(default=10, gt=0)
 
+    # Protect OCR and the bot from floods; an album is up to 10 messages at once
+    receipts_daily_limit: int = Field(default=50, gt=0)
+    throttle_rate: float = Field(default=1.0, gt=0)  # messages per second in the long run
+    throttle_burst: int = Field(default=20, gt=0)
+    # Closed testing: only these people. Empty means everyone
+    allowed_telegram_ids: Annotated[list[int], NoDecode] = []
+
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:4200"]
     frontend_url: str = "http://localhost:4200"
 
@@ -51,13 +58,16 @@ class Settings(BaseSettings):
             raise ValueError("must start with postgresql+asyncpg://")
         return value
 
-    @field_validator("cors_origins", mode="before")
+    @field_validator("cors_origins", "allowed_telegram_ids", mode="before")
     @classmethod
-    def _split_origins(cls, value: object) -> object:
+    def _split_list(cls, value: object) -> object:
         """Accept a comma-separated string: `http://a,http://b`."""
         if isinstance(value, str):
             return [origin.strip() for origin in value.split(",") if origin.strip()]
         return value
+
+    def is_allowed(self, telegram_id: int) -> bool:
+        return not self.allowed_telegram_ids or telegram_id in self.allowed_telegram_ids
 
     @model_validator(mode="after")
     def _require_webhook_settings(self) -> Self:

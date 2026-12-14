@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy import case, func, literal, or_, select, update
 from sqlalchemy.orm import selectinload
@@ -48,6 +48,10 @@ class ReceiptRepository(BaseRepository[Receipt]):
         rows = (await self.session.execute(query)).all()
         # The column is nullable, but the rows were selected by these ids
         return {receipt_id: expense_id for receipt_id, expense_id in rows if receipt_id}
+
+    async def count_since(self, user_id: int, moment: datetime) -> int:
+        query = select(func.count()).where(Receipt.user_id == user_id, Receipt.created_at >= moment)
+        return await self.session.scalar(query) or 0
 
     async def expense_of(self, receipt_id: int) -> Expense | None:
         """Deleted ones too: a receipt can never have a second expense."""

@@ -2,16 +2,23 @@ import asyncio
 import hashlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import datetime, time
 from decimal import Decimal
 from pathlib import PurePath
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import event
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.core.exceptions import ConflictError, NotFoundError, ValidationError
+from app.core.exceptions import (
+    ConflictError,
+    NotFoundError,
+    TooManyRequestsError,
+    ValidationError,
+)
 from app.db.models import (
     Expense,
     ExpenseSource,
@@ -58,6 +65,7 @@ class ReceiptService:
         self.storage = storage
         self.max_bytes = settings.max_upload_mb * 1024 * 1024
         self.max_mb = settings.max_upload_mb
+        self.daily_limit = settings.receipts_daily_limit
         self.queued = queued  # wakes the worker
 
     async def ingest(
@@ -75,6 +83,7 @@ class ReceiptService:
         sha256 = hashlib.sha256(data).hexdigest()  # of the file as the user sent it
         if existing := await self.receipts.get_by_sha256(user.id, sha256):
             return IngestResult(existing, is_duplicate=True)
+        await self._check_daily_limit(user)
 
         file = await asyncio.to_thread(prepare, data)
         key = await self.storage.save(file.data, ext=file.extension)
@@ -101,6 +110,16 @@ class ReceiptService:
             raise
         self._wake_worker_after_commit()
         return IngestResult(receipt, is_duplicate=False)
+
+    async def _check_daily_limit(self, user: User) -> None:
+        """Recognition is expensive: so many new receipts a day, as the user sees the day."""
+        zone = ZoneInfo(user.timezone)
+        midnight = datetime.combine(datetime.now(zone).date(), time.min, zone)
+        if await self.receipts.count_since(user.id, midnight) >= self.daily_limit:
+            raise TooManyRequestsError(
+                f"Денний ліміт чеків вичерпано: {self.daily_limit}. Спробуй завтра.",
+                code="daily_receipt_limit",
+            )
 
     async def get(self, user_id: int, receipt_id: int) -> Receipt:
         """With items. Someone else's receipt does not exist for this user."""

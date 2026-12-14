@@ -14,6 +14,7 @@ from starlette.types import Message, Receive, Scope, Send
 
 from app import main as app_main
 from app.api.middleware import RequestContextMiddleware
+from app.bot.middlewares.limits import CLOSED
 from app.core.config import Settings
 from app.db.session import get_session
 from app.monobank.sync import MonobankSync
@@ -60,6 +61,38 @@ async def test_webhook_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     [(url, options)] = registered
     assert url == "https://example.test/bot/webhook" and options["secret_token"] == SECRET
     assert (refused.status_code, accepted.status_code, fed) == (403, 200, [2])
+
+
+async def test_webhook_updates_go_through_the_same_routers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    answers: list[str] = []
+
+    async def set_webhook(self: Bot, url: str, **kwargs: Any) -> bool:
+        return True
+
+    async def call(self: Bot, method: Any, request_timeout: int | None = None) -> Any:
+        answers.append(method.text)
+
+    monkeypatch.setattr(Bot, "set_webhook", set_webhook)
+    monkeypatch.setattr(Bot, "__call__", call)
+    settings = Settings(
+        bot_mode="webhook",
+        webhook_base_url="https://example.test",
+        webhook_secret=SECRET,
+        allowed_telegram_ids="1",  # a stranger is refused without touching the database
+    )
+    stranger = {"id": 555, "is_bot": False, "first_name": "X"}
+    message = {"message_id": 1, "date": 0, "text": "/help", "from": stranger}
+
+    async with running(settings) as (_, http):
+        response = await http.post(
+            "/bot/webhook",
+            json={"update_id": 1, "message": message | {"chat": {"id": 555, "type": "private"}}},
+            headers={"X-Telegram-Bot-Api-Secret-Token": SECRET},
+        )
+
+    assert response.status_code == 200 and answers == [CLOSED]
 
 
 async def test_monobank_sync_runs_with_the_app_and_stops_with_it(

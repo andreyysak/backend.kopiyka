@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core import telegram_auth
 from app.core.config import Settings
-from app.core.exceptions import UnauthorizedError
+from app.core.exceptions import PermissionDeniedError, UnauthorizedError
 from app.core.security import TokenType, create_access_token, create_refresh_token, decode_token
 from app.db.models import User
 from app.repositories.login_tokens import LoginTokenRepository
@@ -62,6 +62,8 @@ class AuthService:
         bot_token = self.settings.bot_token.get_secret_value()
         if not telegram_auth.is_valid(signed_fields, received_hash, bot_token):
             raise UnauthorizedError(code="invalid_telegram_auth")
+        if not self.settings.is_allowed(profile.id):  # before an account is created
+            raise PermissionDeniedError(code="closed_testing")
         user = await UserService(self.users.session).get_or_create_from_telegram(profile)
         if not user.is_active:
             raise UnauthorizedError
@@ -72,6 +74,8 @@ class AuthService:
         user = await self.users.get(user_id)
         if user is None or not user.is_active:
             raise UnauthorizedError(code="invalid_token")
+        if not self.settings.is_allowed(user.telegram_id):  # removed from the testers
+            raise PermissionDeniedError(code="closed_testing")
         return user
 
     async def refresh(self, refresh_token: str) -> TokenPair:

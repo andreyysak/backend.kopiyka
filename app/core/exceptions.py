@@ -49,3 +49,9 @@ class ConflictError(AppError):
     status_code = 409
     default_code = "conflict"
     default_message = "Конфлікт даних"
+
+
+class TooManyRequestsError(AppError):
+    status_code = 429
+    default_code = "too_many_requests"
+    default_message = "Забагато запитів"
