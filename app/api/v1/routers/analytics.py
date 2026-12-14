@@ -4,8 +4,15 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 
 from app.api.deps import CurrentUser, SessionDep
-from app.api.v1.schemas.analytics import BucketRead, CategoryShare, SummaryRead
+from app.api.v1.schemas.analytics import (
+    BucketRead,
+    CategoryShare,
+    ItemRead,
+    MerchantRead,
+    SummaryRead,
+)
 from app.core.exceptions import ValidationError
+from app.repositories.analytics import ItemSort
 from app.services.analytics import AnalyticsService, Granularity, Period
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
@@ -86,3 +93,39 @@ async def heatmap(
         user, date(year, 1, 1), date(year, 12, 31), Granularity.DAY
     )
     return BucketRead.list_of(rows)
+
+
+Limit = Annotated[int, Query(ge=1, le=100)]
+
+
+@router.get("/top-merchants", name="top_merchants")
+async def top_merchants(
+    user: CurrentUser,
+    session: SessionDep,
+    date_from: RequiredDay,
+    date_to: RequiredDay,
+    limit: Limit = 10,
+) -> list[MerchantRead]:
+    """Shops by money spent; expenses without a shop are not counted."""
+    if date_from > date_to:
+        raise _bad_range()
+    rows = await AnalyticsService(session).top_merchants(user, date_from, date_to, limit)
+    return MerchantRead.list_of(rows)
+
+
+@router.get("/top-items", name="top_items")
+async def top_items(
+    user: CurrentUser,
+    session: SessionDep,
+    date_from: RequiredDay,
+    date_to: RequiredDay,
+    sort: ItemSort = ItemSort.TOTAL,
+    limit: Limit = 20,
+) -> list[ItemRead]:
+    """Goods from receipts, the dearest or the most frequent first."""
+    if date_from > date_to:
+        raise _bad_range()
+    rows = await AnalyticsService(session).top_items(
+        user, date_from, date_to, sort=sort, limit=limit
+    )
+    return ItemRead.list_of(rows)

@@ -1,10 +1,10 @@
 from collections.abc import Sequence
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.repositories.analytics import Bucket, CategoryTotal
+from app.repositories.analytics import Bucket, CategoryTotal, ItemTotal, MerchantTotal
 from app.services.analytics import Summary
 
 
@@ -84,3 +84,36 @@ class BucketRead(BaseModel):
     @classmethod
     def list_of(cls, rows: Sequence[Bucket]) -> list["BucketRead"]:
         return [cls(bucket=row.start, total=row.total, count=row.count) for row in rows]
+
+
+class MerchantRead(BaseModel):
+    merchant: str = Field(examples=["АТБ"])
+    total: Decimal = Field(examples=["4200.50"])
+    visits: int = Field(examples=[12])
+    avg_check: Decimal = Field(examples=["350.04"])
+
+    @classmethod
+    def list_of(cls, rows: Sequence[MerchantTotal]) -> list["MerchantRead"]:
+        return [
+            cls(
+                merchant=row.merchant,
+                total=row.total,
+                visits=row.visits,
+                avg_check=(row.total / row.visits).quantize(Decimal("0.01"), ROUND_HALF_UP),
+            )
+            for row in rows
+        ]
+
+
+class ItemRead(BaseModel):
+    name: str = Field(examples=["Молоко 2,5%"])
+    total: Decimal = Field(examples=["312.00"])
+    quantity: Decimal = Field(examples=["8.000"])
+    count: int = Field(examples=[6], description="Receipt lines with this item")
+
+    @classmethod
+    def list_of(cls, rows: Sequence[ItemTotal]) -> list["ItemRead"]:
+        return [
+            cls(name=row.name, total=row.total, quantity=row.quantity, count=row.count)
+            for row in rows
+        ]

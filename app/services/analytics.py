@@ -11,8 +11,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import ValidationError
 from app.db.models import User
-from app.repositories.analytics import AnalyticsRepository, Bucket, CategoryTotal, Totals
+from app.repositories.analytics import (
+    AnalyticsRepository,
+    Bucket,
+    CategoryTotal,
+    ItemSort,
+    ItemTotal,
+    MerchantTotal,
+    Totals,
+)
 from app.services.categories import CategoryService
+from app.services.merchants import normalize_merchant
 
 
 class Period(StrEnum):
@@ -107,6 +116,37 @@ class AnalyticsService:
         """Both dates included, the largest category first."""
         start, end = _moments(user, (first, last + timedelta(days=1)))
         return await self.analytics.by_category(user.id, user.default_currency, start, end)
+
+    async def top_merchants(
+        self, user: User, first: date, last: date, limit: int
+    ) -> Sequence[MerchantTotal]:
+        """Both dates included; spellings of one shop are added up, the dearest first."""
+        start, end = _moments(user, (first, last + timedelta(days=1)))
+        rows = await self.analytics.merchants(user.id, user.default_currency, start, end)
+        shops: dict[str, list[MerchantTotal]] = {}
+        for row in rows:
+            shops.setdefault(normalize_merchant(row.merchant).casefold(), []).append(row)
+        merged = [
+            MerchantTotal(
+                # The most visited spelling names an unknown shop
+                merchant=normalize_merchant(
+                    min(same, key=lambda row: (-row.visits, row.merchant)).merchant
+                ),
+                total=sum((row.total for row in same), Decimal(0)),
+                visits=sum(row.visits for row in same),
+            )
+            for same in shops.values()
+        ]
+        merged.sort(key=lambda shop: (-shop.total, shop.merchant))
+        return merged[:limit]
+
+    async def top_items(
+        self, user: User, first: date, last: date, *, sort: ItemSort, limit: int
+    ) -> Sequence[ItemTotal]:
+        start, end = _moments(user, (first, last + timedelta(days=1)))
+        return await self.analytics.items(
+            user.id, user.default_currency, start, end, sort=sort, limit=limit
+        )
 
     async def timeseries(
         self,

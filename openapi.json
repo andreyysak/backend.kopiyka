@@ -910,6 +910,245 @@
         }
       }
     },
+    "/api/v1/analytics/top-merchants": {
+      "get": {
+        "tags": [
+          "analytics"
+        ],
+        "summary": "Top Merchants",
+        "description": "Shops by money spent; expenses without a shop are not counted.",
+        "operationId": "analytics_top_merchants",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "date_from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Date From"
+            }
+          },
+          {
+            "name": "date_to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Date To"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 10,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MerchantRead"
+                  },
+                  "title": "Response Analytics Top Merchants"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
+    "/api/v1/analytics/top-items": {
+      "get": {
+        "tags": [
+          "analytics"
+        ],
+        "summary": "Top Items",
+        "description": "Goods from receipts, the dearest or the most frequent first.",
+        "operationId": "analytics_top_items",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "date_from",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Date From"
+            }
+          },
+          {
+            "name": "date_to",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "title": "Date To"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ItemSort",
+              "default": "total"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 20,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ItemRead"
+                  },
+                  "title": "Response Analytics Top Items"
+                }
+              }
+            }
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        }
+      }
+    },
     "/api/v1/categories": {
       "get": {
         "tags": [
@@ -3590,6 +3829,55 @@
         ],
         "title": "HealthRead"
       },
+      "ItemRead": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "examples": [
+              "Молоко 2,5%"
+            ]
+          },
+          "total": {
+            "type": "string",
+            "title": "Total",
+            "examples": [
+              "312.00"
+            ]
+          },
+          "quantity": {
+            "type": "string",
+            "title": "Quantity",
+            "examples": [
+              "8.000"
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "description": "Receipt lines with this item",
+            "examples": [
+              6
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "total",
+          "quantity",
+          "count"
+        ],
+        "title": "ItemRead"
+      },
+      "ItemSort": {
+        "type": "string",
+        "enum": [
+          "total",
+          "count"
+        ],
+        "title": "ItemSort"
+      },
       "LoginResult": {
         "properties": {
           "access_token": {
@@ -3616,6 +3904,46 @@
           "user"
         ],
         "title": "LoginResult"
+      },
+      "MerchantRead": {
+        "properties": {
+          "merchant": {
+            "type": "string",
+            "title": "Merchant",
+            "examples": [
+              "АТБ"
+            ]
+          },
+          "total": {
+            "type": "string",
+            "title": "Total",
+            "examples": [
+              "4200.50"
+            ]
+          },
+          "visits": {
+            "type": "integer",
+            "title": "Visits",
+            "examples": [
+              12
+            ]
+          },
+          "avg_check": {
+            "type": "string",
+            "title": "Avg Check",
+            "examples": [
+              "350.04"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "merchant",
+          "total",
+          "visits",
+          "avg_check"
+        ],
+        "title": "MerchantRead"
       },
       "Period": {
         "type": "string",

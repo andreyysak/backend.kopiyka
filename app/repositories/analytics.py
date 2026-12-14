@@ -4,11 +4,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from enum import StrEnum
 
 from sqlalchemy import ColumnElement, Date, DateTime, cast, func, literal, literal_column, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.db.models import Category, Expense
+from app.db.models import Category, Expense, Receipt, ReceiptItem
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,6 +34,26 @@ class Bucket:
     start: date  # the day, the Monday or the 1st of the month
     total: Decimal
     count: int
+
+
+@dataclass(frozen=True, slots=True)
+class MerchantTotal:
+    merchant: str
+    total: Decimal
+    visits: int
+
+
+@dataclass(frozen=True, slots=True)
+class ItemTotal:
+    name: str
+    total: Decimal
+    quantity: Decimal
+    count: int  # in how many receipt lines it appeared
+
+
+class ItemSort(StrEnum):
+    TOTAL = "total"  # where the money goes
+    COUNT = "count"  # what is bought most often
 
 
 def _period(user_id: int, start: datetime, end: datetime) -> list[ColumnElement[bool]]:
@@ -132,3 +153,54 @@ class AnalyticsRepository:
             .order_by(series.c.bucket)
         )
         return [Bucket(*row) for row in await self.session.execute(query)]
+
+    async def merchants(
+        self, user_id: int, currency: str, start: datetime, end: datetime
+    ) -> Sequence[MerchantTotal]:
+        """As written on the expenses: different spellings are still apart."""
+        query = (
+            select(Expense.merchant, func.sum(Expense.amount), func.count())
+            .where(*_period(user_id, start, end), Expense.currency == currency)
+            .where(func.trim(Expense.merchant) != "")
+            .group_by(Expense.merchant)
+        )
+        # NULL names never get here: the condition above is not true for them
+        rows = await self.session.execute(query)
+        return [MerchantTotal(str(merchant), total, visits) for merchant, total, visits in rows]
+
+    async def items(
+        self,
+        user_id: int,
+        currency: str,
+        start: datetime,
+        end: datetime,
+        *,
+        sort: ItemSort,
+        limit: int,
+    ) -> Sequence[ItemTotal]:
+        """Goods from the receipts of the period, grouped regardless of case and spacing."""
+        key = func.lower(func.trim(func.regexp_replace(ReceiptItem.name, r"\s+", " ", "g"))).label(
+            "key"
+        )
+        lines = (
+            select(key, ReceiptItem.name, ReceiptItem.total, ReceiptItem.quantity)
+            .join(Receipt, Receipt.id == ReceiptItem.receipt_id)
+            .join(Expense, Expense.receipt_id == Receipt.id)
+            .where(*_period(user_id, start, end), Expense.currency == currency)
+            .where(ReceiptItem.total > 0)  # discounts are not goods
+            .subquery()
+        )
+        total, count = func.sum(lines.c.total), func.count()
+        order = (total, count) if sort is ItemSort.TOTAL else (count, total)
+        query = (
+            select(
+                func.mode().within_group(lines.c.name),  # the most usual spelling
+                total,
+                func.sum(lines.c.quantity),
+                count,
+            )
+            .group_by(lines.c.key)
+            .order_by(*(column.desc() for column in order), lines.c.key)
+            .limit(limit)
+        )
+        return [ItemTotal(*row) for row in await self.session.execute(query)]

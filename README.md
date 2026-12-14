@@ -95,6 +95,8 @@ git clone git@github.com:andreyysak/backend.kopiyka.git && cd backend.kopiyka
 
 Для графіків: `analytics/by-category?date_from&date_to`, `analytics/timeseries?date_from&date_to&granularity=day|week|month&category_id=` (порожні інтервали — нулі) та `analytics/heatmap?year=2026`.
 
+Топи: `analytics/top-merchants?date_from&date_to&limit=10` (різні написання відомих магазинів об'єднуються, словник — `app/services/merchants.py`) та `analytics/top-items?date_from&date_to&sort=total|count&limit=20`.
+
 ### Контракт API для фронтенду
 
 `openapi.json` у корені — контракт, з якого генерується Angular-клієнт. Після зміни роутів чи схем оновіть його (тест перевіряє, що він актуальний):
