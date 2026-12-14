@@ -33,6 +33,7 @@ dev = [
     "ruff",
     "mypy",
     "pre-commit",
+    "pytest-cov>=7.1.0",
 ]
 
 [tool.pytest.ini_options]
@@ -58,3 +59,13 @@ files = ["app"]
 [[tool.mypy.overrides]]
 module = ["filetype", "pypdfium2", "pytesseract"]  # ship without type hints
 ignore_missing_imports = true
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+# Without greenlet, lines after an awaited SQLAlchemy call are reported as not run
+concurrency = ["greenlet", "thread"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true

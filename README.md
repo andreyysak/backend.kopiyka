@@ -98,6 +98,7 @@ curl -X POST localhost:8000/api/v1/auth/token-login -H 'Content-Type: applicatio
 
 ```bash
 uv run pytest                                    # усі тести
+uv run pytest --cov                              # зі звітом про покриття
 uv run pytest tests/integration/test_budgets.py -x
 uv run ruff check . --fix && uv run ruff format .
 uv run mypy app
@@ -137,4 +138,4 @@ migrations/        Alembic
 
 ## Git
 
-Гілки `feature/KOP-<n>-short-name` від `develop`, PR у `develop`, реліз: `develop → main`. Ключ задачі пишіть у назві гілки та коміту.
+Готова задача одним комітом одразу йде в `develop`, без pull request; реліз: `develop → main`. Ключ задачі пишіть у повідомленні коміту. Новий функціонал додається разом із тестами.

@@ -7,7 +7,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 **Kopiyka** — expense tracker backend. The core feature: a user sends a photo / screenshot / PDF of a receipt to a Telegram bot, the backend stores the file, recognizes the receipt in the background and creates an expense with line items. A separate Angular repo (`frontend.kopiyka`) consumes this API for the expense list, receipt upload and an analytics dashboard.
 
 - Task tracker: Jira project **KOP** — https://specter-service.atlassian.net/jira/software/projects/KOP/boards/37 (epics KOP-1…KOP-10; each task has detailed specs and acceptance criteria — read the ticket before implementing).
-- Branches: `feature/KOP-<n>-short-name` off `develop`; PRs into `develop`; releases `develop → main`. Put the Jira key in branch names and commit messages.
+- Git: finished work goes straight into `develop` and is pushed right away, one commit per ticket, no pull requests; releases `develop → main`. Put the Jira key in commit messages.
+- Every piece of functionality needs tests, error paths included.
 - User-facing text (bot messages, error messages) is in Ukrainian.
 
 > Status: the repository is being bootstrapped. The stack, layout and commands below are the agreed plan from the Jira tickets — update this file when reality diverges.
@@ -31,6 +32,7 @@ uv run python -m app.scripts.seed               # idempotent default categories
 uv run python -m app.scripts.export_openapi > openapi.json  # contract for the Angular client
 
 uv run pytest                                   # all tests (needs local DB kopiyka_test)
+uv run pytest --cov                             # with a coverage report
 uv run pytest tests/integration/test_expenses.py::test_create_expense -x   # single test
 uv run ruff check . --fix && uv run ruff format .
 uv run mypy app
