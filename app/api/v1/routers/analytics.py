@@ -1,5 +1,6 @@
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Query
 
@@ -11,9 +12,12 @@ from app.api.v1.schemas.analytics import (
     MerchantRead,
     SummaryRead,
 )
+from app.api.v1.schemas.budgets import BudgetProgressRead
 from app.core.exceptions import ValidationError
 from app.repositories.analytics import ItemSort
 from app.services.analytics import AnalyticsService, Granularity, Period
+from app.services.budgets import BudgetService
+from app.services.categories import CategoryService
 
 router = APIRouter(prefix="/analytics", tags=["analytics"])
 
@@ -129,3 +133,22 @@ async def top_items(
         user, date_from, date_to, sort=sort, limit=limit
     )
     return ItemRead.list_of(rows)
+
+
+@router.get("/budgets", name="budgets")
+async def budgets(
+    user: CurrentUser,
+    session: SessionDep,
+    month: Annotated[str | None, Query(pattern=r"^20\d\d-(0[1-9]|1[0-2])$")] = None,
+) -> list[BudgetProgressRead]:
+    """How much of every active budget is spent in the month (by default the current one)."""
+    if month is None:
+        day = datetime.now(ZoneInfo(user.timezone)).date()
+    else:
+        day = date.fromisoformat(f"{month}-01")
+    progress = await BudgetService(session).get_budget_progress(user, day)
+    visible = await CategoryService(session).list(user.id, include_archived=True)
+    by_id = {category.id: category for category in visible}
+    return [
+        BudgetProgressRead.of(item, by_id.get(item.budget.category_id or 0)) for item in progress
+    ]

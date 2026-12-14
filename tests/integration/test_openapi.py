@@ -31,6 +31,9 @@ def test_operation_ids_are_stable_and_unique() -> None:
         "analytics_heatmap",
         "analytics_top_merchants",
         "analytics_top_items",
+        "analytics_budgets",
+        "budgets_create",
+        "budgets_update",
     } <= set(ids)
 
 

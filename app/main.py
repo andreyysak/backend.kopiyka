@@ -17,6 +17,7 @@ from app.api import health, webhook
 from app.api.errors import register_error_handlers
 from app.api.middleware import RequestContextMiddleware
 from app.api.v1.router import api_router
+from app.bot.budget_alerter import BudgetAlerter
 from app.bot.notifier import BotNotifier
 from app.bot.routers.reports import COMMANDS
 from app.bot.setup import create_dispatcher
@@ -82,6 +83,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
     polling: asyncio.Task[None] | None = None
     bank_sync: asyncio.Task[None] | None = None
+    alerts: asyncio.Task[None] | None = None
     bank_http = httpx.AsyncClient(timeout=30)
     try:
         if settings.bot_mode == "polling":
@@ -99,6 +101,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             )
         await _set_commands(bot)
         worker.start()
+        alerter = BudgetAlerter(sessionmaker, bot, settings)
+        alerts = asyncio.create_task(alerter.run_forever())
         if settings.monobank_token and settings.monobank_telegram_id:
             sync = MonobankSync(
                 sessionmaker,
@@ -114,6 +118,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             with contextlib.suppress(asyncio.CancelledError):
                 await bank_sync
         await bank_http.aclose()
+        if alerts:
+            alerts.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await alerts
         await worker.stop()
         if polling:
             await _stop_polling(dispatcher, polling)

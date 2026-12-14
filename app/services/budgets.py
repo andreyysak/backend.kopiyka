@@ -1,14 +1,18 @@
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
+from typing import Any
 from zoneinfo import ZoneInfo
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import ConflictError, NotFoundError, ValidationError
 from app.db.models import Budget, User
 from app.repositories.budgets import BudgetRepository
+from app.services.categories import CategoryService
 
 WARNING_THRESHOLD = Decimal("0.8")
 
@@ -42,6 +46,49 @@ def month_bounds(month: date, timezone: str) -> tuple[datetime, datetime]:
 class BudgetService:
     def __init__(self, session: AsyncSession) -> None:
         self.budgets = BudgetRepository(session)
+        self.categories = CategoryService(session)
+
+    async def list(self, user_id: int) -> Sequence[Budget]:
+        return await self.budgets.list_for_user(user_id)
+
+    async def get(self, user_id: int, budget_id: int) -> Budget:
+        """Someone else's budget does not exist for this user."""
+        budget = await self.budgets.get_for_user(budget_id, user_id)
+        if budget is None:
+            raise NotFoundError("Бюджет не знайдено", code="budget_not_found")
+        return budget
+
+    async def create(
+        self, user: User, *, amount: Decimal, category_id: int | None, currency: str | None
+    ) -> Budget:
+        if category_id is not None:
+            category = await self.categories.get(user.id, category_id)
+            if category.is_archived:
+                raise ValidationError("Категорія в архіві", code="category_archived")
+        budget = Budget(
+            user_id=user.id,
+            category_id=category_id,
+            amount=amount,
+            currency=currency or user.default_currency,
+        )
+        try:
+            async with self.budgets.session.begin_nested():
+                await self.budgets.add(budget)
+        except IntegrityError as exc:  # one per category, and one overall
+            raise ConflictError("Такий бюджет уже є", code="budget_exists") from exc
+        await self.budgets.session.refresh(budget)  # the amount as stored: 500 is "500.00"
+        return budget
+
+    async def update(self, user_id: int, budget_id: int, changes: Mapping[str, Any]) -> Budget:
+        budget = await self.get(user_id, budget_id)
+        for field, value in changes.items():
+            setattr(budget, field, value)
+        await self.budgets.session.flush()
+        await self.budgets.session.refresh(budget)
+        return budget
+
+    async def delete(self, user_id: int, budget_id: int) -> None:
+        await self.budgets.delete(await self.get(user_id, budget_id))
 
     async def get_budget_progress(self, user: User, month: date) -> Sequence[BudgetProgress]:
         """Progress of every active budget. Only expenses in the budget's currency count."""

@@ -97,6 +97,10 @@ git clone git@github.com:andreyysak/backend.kopiyka.git && cd backend.kopiyka
 
 Топи: `analytics/top-merchants?date_from&date_to&limit=10` (різні написання відомих магазинів об'єднуються, словник — `app/services/merchants.py`) та `analytics/top-items?date_from&date_to&sort=total|count&limit=20`.
 
+### Бюджети
+
+`/api/v1/budgets` — місячні ліміти: загальний і по категоріях; прогрес — `analytics/budgets?month=2026-12`. Рахуються лише витрати у валюті бюджету. Коли за поточний місяць витрачено 80% або більше 100%, бот надсилає по одному попередженню (перевірка раз на `BUDGET_CHECK_SECONDS`).
+
 ### Контракт API для фронтенду
 
 `openapi.json` у корені — контракт, з якого генерується Angular-клієнт. Після зміни роутів чи схем оновіть його (тест перевіряє, що він актуальний):

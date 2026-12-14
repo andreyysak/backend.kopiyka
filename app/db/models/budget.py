@@ -1,4 +1,5 @@
 import enum
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import (
@@ -8,6 +9,7 @@ from sqlalchemy import (
     Numeric,
     String,
     UniqueConstraint,
+    func,
     true,
 )
 from sqlalchemy.orm import Mapped, mapped_column
@@ -37,3 +39,15 @@ class Budget(IdMixin, Base):
         server_default=BudgetPeriod.MONTHLY.value,
     )
     is_active: Mapped[bool] = mapped_column(server_default=true())
+
+
+class BudgetAlert(IdMixin, Base):
+    """A warning already sent: one per budget, month and threshold."""
+
+    __tablename__ = "budget_alerts"
+    __table_args__ = (UniqueConstraint("budget_id", "month", "threshold"),)
+
+    budget_id: Mapped[int] = mapped_column(ForeignKey("budgets.id", ondelete="CASCADE"))
+    month: Mapped[date]  # its first day, in the user's calendar
+    threshold: Mapped[int]  # percent of the limit
+    sent_at: Mapped[datetime] = mapped_column(server_default=func.now())

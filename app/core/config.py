@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     # Closed testing: only these people. Empty means everyone
     allowed_telegram_ids: Annotated[list[int], NoDecode] = []
 
+    budget_check_seconds: float = Field(default=30, gt=0)
+
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:4200"]
     frontend_url: str = "http://localhost:4200"
 
