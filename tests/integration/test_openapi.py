@@ -26,6 +26,9 @@ def test_operation_ids_are_stable_and_unique() -> None:
         "expenses_get",
         "expenses_export_csv",
         "analytics_summary",
+        "analytics_by_category",
+        "analytics_timeseries",
+        "analytics_heatmap",
     } <= set(ids)
 
 

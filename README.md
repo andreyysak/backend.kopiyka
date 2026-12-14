@@ -93,6 +93,8 @@ git clone git@github.com:andreyysak/backend.kopiyka.git && cd backend.kopiyka
 
 `GET /api/v1/analytics/summary?period=day|week|month&date=2026-12-01` (за замовчуванням поточний місяць) або `?date_from=…&date_to=…`. Суми лише в основній валюті користувача, періоди — за його таймзоною. Поки період триває, порівняння йде з тим самим проміжком попереднього.
 
+Для графіків: `analytics/by-category?date_from&date_to`, `analytics/timeseries?date_from&date_to&granularity=day|week|month&category_id=` (порожні інтервали — нулі) та `analytics/heatmap?year=2026`.
+
 ### Контракт API для фронтенду
 
 `openapi.json` у корені — контракт, з якого генерується Angular-клієнт. Після зміни роутів чи схем оновіть його (тест перевіряє, що він актуальний):

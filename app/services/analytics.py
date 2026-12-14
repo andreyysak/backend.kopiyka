@@ -9,14 +9,36 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import ValidationError
 from app.db.models import User
-from app.repositories.analytics import AnalyticsRepository, CategoryTotal, Totals
+from app.repositories.analytics import AnalyticsRepository, Bucket, CategoryTotal, Totals
+from app.services.categories import CategoryService
 
 
 class Period(StrEnum):
     DAY = "day"
     WEEK = "week"  # from Monday
     MONTH = "month"
+
+
+MAX_BUCKETS = 1100  # three years by days: more is not a chart
+
+
+class Granularity(StrEnum):
+    DAY = "day"
+    WEEK = "week"
+    MONTH = "month"
+
+
+def bucket_start(unit: Granularity, day: date) -> date:
+    return period_dates(Period(unit.value), day)[0]
+
+
+def bucket_count(unit: Granularity, first: date, last: date) -> int:
+    start, end = bucket_start(unit, first), bucket_start(unit, last)
+    if unit is Granularity.MONTH:
+        return (end.year - start.year) * 12 + end.month - start.month + 1
+    return (end - start).days // (7 if unit is Granularity.WEEK else 1) + 1
 
 
 def period_dates(period: Period, day: date) -> tuple[date, date]:
@@ -79,6 +101,39 @@ def _cents(value: Decimal) -> Decimal:
 class AnalyticsService:
     def __init__(self, session: AsyncSession) -> None:
         self.analytics = AnalyticsRepository(session)
+        self.categories = CategoryService(session)
+
+    async def by_category(self, user: User, first: date, last: date) -> Sequence[CategoryTotal]:
+        """Both dates included, the largest category first."""
+        start, end = _moments(user, (first, last + timedelta(days=1)))
+        return await self.analytics.by_category(user.id, user.default_currency, start, end)
+
+    async def timeseries(
+        self,
+        user: User,
+        first: date,
+        last: date,
+        unit: Granularity,
+        category_id: int | None = None,
+    ) -> Sequence[Bucket]:
+        """Every day, week or month touching the dates; only the dates themselves are summed."""
+        if bucket_count(unit, first, last) > MAX_BUCKETS:
+            raise ValidationError(
+                "Завеликий період: обери більший крок", code="date_range_too_long"
+            )
+        if category_id is not None:
+            await self.categories.get(user.id, category_id)  # someone else's: not found
+        start, end = _moments(user, (first, last + timedelta(days=1)))
+        return await self.analytics.timeseries(
+            user.id,
+            user.default_currency,
+            start,
+            end,
+            unit=unit.value,
+            timezone=user.timezone,
+            buckets=(bucket_start(unit, first), bucket_start(unit, last)),
+            category_id=category_id,
+        )
 
     async def summary(
         self,
@@ -119,14 +174,8 @@ class AnalyticsService:
         today: date,
     ) -> Summary:
         """In the user's currency; other currencies are listed apart."""
-        zone = ZoneInfo(user.timezone)
-
-        def moments(dates: tuple[date, date]) -> tuple[datetime, datetime]:
-            start, end = (datetime.combine(day, time.min, zone) for day in dates)
-            return start, end
-
-        totals = await self.analytics.totals(user.id, *moments(current))
-        before = await self.analytics.totals(user.id, *moments(previous))
+        totals = await self.analytics.totals(user.id, *_moments(user, current))
+        before = await self.analytics.totals(user.id, *_moments(user, previous))
         currency = user.default_currency
         mine = totals.get(currency, Totals())
         previous_total = before.get(currency, Totals()).total
@@ -147,12 +196,21 @@ class AnalyticsService:
             previous_to=previous[1] - timedelta(days=1),
             previous_total=previous_total,
             change_pct=change,
-            categories=await self.analytics.by_category(user.id, currency, *moments(current)),
+            categories=await self.analytics.by_category(
+                user.id, currency, *_moments(user, current)
+            ),
             other_currencies={
                 code: value.total for code, value in sorted(totals.items()) if code != currency
             },
             days_elapsed=days_elapsed,
         )
+
+
+def _moments(user: User, dates: tuple[date, date]) -> tuple[datetime, datetime]:
+    """Midnights of the user's calendar."""
+    zone = ZoneInfo(user.timezone)
+    start, end = (datetime.combine(day, time.min, zone) for day in dates)
+    return start, end
 
 
 def _today(user: User) -> date:

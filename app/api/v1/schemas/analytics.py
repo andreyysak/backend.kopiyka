@@ -1,8 +1,10 @@
+from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.repositories.analytics import Bucket, CategoryTotal
 from app.services.analytics import Summary
 
 
@@ -46,3 +48,39 @@ class SummaryRead(BaseModel):
             daily_avg=summary.daily_avg,
             forecast_month_total=summary.forecast_month_total,
         )
+
+
+class CategoryShare(BaseModel):
+    category_id: int | None = Field(description="null: expenses without a category")
+    name: str = Field(examples=["Продукти"])
+    icon: str | None = Field(examples=["🛒"])
+    color: str | None = Field(examples=["#4CAF50"])
+    total: Decimal = Field(examples=["6200.00"])
+    share: float = Field(examples=[0.4], description="Part of the whole, 0..1")
+    count: int = Field(examples=[31])
+
+    @classmethod
+    def list_of(cls, rows: Sequence[CategoryTotal]) -> list["CategoryShare"]:
+        whole = sum((row.total for row in rows), Decimal(0))
+        return [
+            cls(
+                category_id=row.category_id,
+                name=row.name or "Без категорії",
+                icon=row.icon,
+                color=row.color,
+                total=row.total,
+                share=round(float(row.total / whole), 4),
+                count=row.count,
+            )
+            for row in rows
+        ]
+
+
+class BucketRead(BaseModel):
+    bucket: date = Field(description="The day, the Monday of the week or the 1st of the month")
+    total: Decimal = Field(examples=["820.00"])
+    count: int = Field(examples=[5])
+
+    @classmethod
+    def list_of(cls, rows: Sequence[Bucket]) -> list["BucketRead"]:
+        return [cls(bucket=row.start, total=row.total, count=row.count) for row in rows]
