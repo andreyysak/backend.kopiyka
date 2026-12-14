@@ -6,15 +6,15 @@ from collections.abc import Awaitable, Callable
 
 from aiogram import F, Router
 from aiogram.enums import ChatType
-from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+from aiogram.types import CallbackQuery, Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bot.cards import receipt_card
 from app.bot.inputs import parse_amount, parse_moment
 from app.bot.keyboards.receipts import ReceiptAction, categories_keyboard, keyboard
+from app.bot.messages import show
 from app.core.config import Settings
 from app.db.models import Receipt, ReceiptStatus, User
 from app.receipts.storage import Storage
@@ -32,17 +32,6 @@ NOTHING_TO_EDIT = "Витрату цього чека вже видалено."
 class Edit(StatesGroup):
     amount = State()
     date = State()
-
-
-async def _show(query: CallbackQuery, text: str, markup: InlineKeyboardMarkup | None) -> None:
-    """Replace the message under which the button was pressed."""
-    if not isinstance(query.message, Message):  # too old for Telegram to hand over
-        return
-    try:
-        await query.message.edit_text(text, reply_markup=markup)
-    except TelegramBadRequest as exc:  # a second press changes nothing
-        if "not modified" not in exc.message:
-            raise
 
 
 async def on_action(
@@ -91,17 +80,17 @@ async def on_action(
             receipt.tg_reply_message_id = query.message.message_id
     elif action == "delete":
         buttons = [("Так, видалити", "delete_yes"), ("Ні", "back")]
-        await _show(query, "Видалити чек і його витрату?", keyboard(receipt_id, buttons))
+        await show(query, "Видалити чек і його витрату?", keyboard(receipt_id, buttons))
         await query.answer()
         return
     elif action == "delete_yes":
         storage_key = await service.delete(user.id, receipt_id)
         after_commit.append(functools.partial(files.delete, storage_key))
-        await _show(query, "🗑 Чек і витрату видалено.", None)
+        await show(query, "🗑 Чек і витрату видалено.", None)
         await query.answer()
         return
 
-    await _show(query, *await receipt_card(session, user, receipt, all_items=action == "items"))
+    await show(query, *await receipt_card(session, user, receipt, all_items=action == "items"))
     await query.answer()
 
 

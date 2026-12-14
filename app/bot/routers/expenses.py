@@ -6,7 +6,6 @@ from zoneinfo import ZoneInfo
 
 from aiogram import F, Router
 from aiogram.enums import ChatType
-from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -23,6 +22,7 @@ from app.bot.keyboards.expenses import (
     expense_categories,
     expense_keyboard,
 )
+from app.bot.messages import show
 from app.db.models import Expense, ExpenseSource, User
 from app.services.categories import CategoryService
 from app.services.categorizer import Categorizer
@@ -70,17 +70,6 @@ def card(expense: Expense, timezone: str) -> tuple[str, InlineKeyboardMarkup]:
 async def _reply_card(message: Message, expense: Expense, user: User) -> None:
     text, markup = card(expense, user.timezone)
     await message.answer(text, reply_markup=markup)
-
-
-async def _show(query: CallbackQuery, text: str, markup: InlineKeyboardMarkup | None) -> None:
-    """Replace the message under which the button was pressed."""
-    if not isinstance(query.message, Message):  # too old for Telegram to hand over
-        return
-    try:
-        await query.message.edit_text(text, reply_markup=markup)
-    except TelegramBadRequest as exc:  # a second press changes nothing
-        if "not modified" not in exc.message:
-            raise
 
 
 async def on_cancel(message: Message, state: FSMContext) -> None:
@@ -152,7 +141,7 @@ async def on_add_category(
     await state.update_data(category_id=category.id)
     await state.set_state(Add.note)
     name = " ".join(filter(None, [category.icon, category.name]))
-    await _show(query, f"{name}\n\n{ASK_NOTE}", add_choices(("Пропустити", "skip", 0)))
+    await show(query, f"{name}\n\n{ASK_NOTE}", add_choices(("Пропустити", "skip", 0)))
     await query.answer()
 
 
@@ -200,7 +189,7 @@ async def on_add_day(
 ) -> None:
     spent_at = datetime.now(ZoneInfo(user.timezone)) - timedelta(days=callback_data.value)
     expense = await _save(state, session, user, spent_at)
-    await _show(query, *card(expense, user.timezone))
+    await show(query, *card(expense, user.timezone))
     await query.answer()
 
 
@@ -246,7 +235,7 @@ async def on_action(
 
     if action == "confirm":
         text, _ = card(expense, user.timezone)
-        await _show(query, f"{text}\n\n✅ Підтверджено", None)
+        await show(query, f"{text}\n\n✅ Підтверджено", None)
     elif action == "categories":
         categories = await CategoryService(session).list(user.id)
         if isinstance(query.message, Message):
@@ -259,16 +248,16 @@ async def on_action(
             await query.message.answer(ASK_AMOUNT if action == "amount" else ASK_DATE)
     elif action == "delete":
         buttons = [("Так, видалити", "delete_yes"), ("Ні", "back")]
-        await _show(query, "Видалити витрату?", expense_keyboard(expense_id, buttons))
+        await show(query, "Видалити витрату?", expense_keyboard(expense_id, buttons))
     elif action == "delete_yes":
         await service.delete(user.id, expense_id)
-        await _show(query, "🗑 Витрату видалено.", None)
+        await show(query, "🗑 Витрату видалено.", None)
     else:  # "category" or "back"
         if action == "category":
             expense = await service.update(
                 user.id, expense_id, {"category_id": callback_data.value}
             )
-        await _show(query, *card(expense, user.timezone))
+        await show(query, *card(expense, user.timezone))
     await query.answer()
 
 

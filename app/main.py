@@ -8,6 +8,7 @@ from datetime import timedelta
 import httpx
 import structlog
 from aiogram import Bot, Dispatcher
+from aiogram.exceptions import TelegramAPIError
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.routing import APIRoute
@@ -17,6 +18,7 @@ from app.api.errors import register_error_handlers
 from app.api.middleware import RequestContextMiddleware
 from app.api.v1.router import api_router
 from app.bot.notifier import BotNotifier
+from app.bot.routers.reports import COMMANDS
 from app.bot.setup import create_dispatcher
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
@@ -47,6 +49,13 @@ async def _stop_polling(dispatcher: Dispatcher, task: asyncio.Task[None]) -> Non
     # A crash is already logged by the done callback
     with contextlib.suppress(asyncio.CancelledError, Exception):
         await task
+
+
+async def _set_commands(bot: Bot) -> None:
+    try:
+        await bot.set_my_commands(COMMANDS)
+    except TelegramAPIError:  # only the menu: not worth refusing to start
+        logger.warning("bot_commands_not_set", exc_info=True)
 
 
 @contextlib.asynccontextmanager
@@ -88,6 +97,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 secret_token=settings.webhook_secret.get_secret_value(),
                 allowed_updates=dispatcher.resolve_used_update_types(),
             )
+        await _set_commands(bot)
         worker.start()
         if settings.monobank_token and settings.monobank_telegram_id:
             sync = MonobankSync(

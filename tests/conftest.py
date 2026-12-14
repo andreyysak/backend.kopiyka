@@ -13,6 +13,7 @@ os.environ["JWT_SECRET"] = "test-secret-that-is-at-least-32-chars"
 from collections.abc import AsyncIterator
 
 import pytest
+from aiogram import Bot
 from alembic import command
 from alembic.config import Config
 from httpx import ASGITransport, AsyncClient
@@ -27,6 +28,19 @@ from app.core.security import create_access_token  # noqa: E402
 from app.db.models import User  # noqa: E402
 from app.db.session import get_session  # noqa: E402
 from app.main import create_app  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def bot_commands(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    """App startup sets the command menu: record it instead of calling Telegram."""
+    calls: list[list[str]] = []
+
+    async def set_my_commands(self: Bot, commands: list, **kwargs: object) -> bool:
+        calls.append([item.command for item in commands])
+        return True
+
+    monkeypatch.setattr(Bot, "set_my_commands", set_my_commands)
+    return calls
 
 
 @pytest.fixture(scope="session")
