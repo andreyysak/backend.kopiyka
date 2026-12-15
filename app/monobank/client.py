@@ -102,7 +102,9 @@ class MonobankClient:
             end = min(item.time for item in page)  # older operations did not fit
 
     async def _get(self, function: str, path: str) -> Any:
-        for attempt in range(1, ATTEMPTS + 1):
+        attempt = 0
+        while True:
+            attempt += 1
             if (wait := self._not_before.get(function, 0) - self._clock()) > 0:
                 await self._sleep(wait)
             self._not_before[function] = self._clock() + MIN_INTERVAL
@@ -122,4 +124,3 @@ class MonobankClient:
                 return response.json()
             except ValueError as exc:
                 raise MonobankError("monobank sent invalid JSON") from exc
-        raise AssertionError("unreachable")

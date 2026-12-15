@@ -1,7 +1,7 @@
 """An album arrives as separate messages: answer it once."""
 
 import asyncio
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 
@@ -27,8 +27,13 @@ def _receipts(count: int) -> str:
 
 
 class Albums:
-    def __init__(self, quiet_period: float = QUIET_PERIOD) -> None:
+    def __init__(
+        self,
+        quiet_period: float = QUIET_PERIOD,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+    ) -> None:
         self.quiet_period = quiet_period
+        self.sleep = sleep  # replaced in tests: real time makes them depend on machine speed
         self._open: dict[tuple[int, str], Album] = {}
         self._reports: set[asyncio.Task[None]] = set()
 
@@ -53,7 +58,7 @@ class Albums:
     async def _report(self, key: tuple[int, str], album: Album, message: Message) -> None:
         while True:
             seen = album.seen
-            await asyncio.sleep(self.quiet_period)
+            await self.sleep(self.quiet_period)
             if not album.pending and album.seen == seen:
                 break
         del self._open[key]

@@ -7,7 +7,15 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
 
-from app.db.models import BankTransaction, Expense, ExpenseSource, Receipt, ReceiptStatus, User
+from app.db.models import (
+    BankTransaction,
+    Category,
+    Expense,
+    ExpenseSource,
+    Receipt,
+    ReceiptStatus,
+    User,
+)
 from app.receipts.extractors.base import ExtractedItem, ExtractedReceipt
 from app.receipts.pipeline import RecognitionPipeline
 from app.receipts.storage import LocalStorage
@@ -295,3 +303,41 @@ async def test_the_window_is_inclusive_and_matcher_ignores_an_unknown_time(
 
     assert edge is not None and edge.id == expense.id
     assert beyond is None and unknown is None
+
+
+async def test_a_payment_with_a_category_keeps_it_when_the_receipt_completes_it(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    session: AsyncSession,
+    storage: LocalStorage,
+    user: User,
+) -> None:
+    groceries = Category(name="Продукти")
+    session.add(groceries)
+    await session.commit()
+    await pay(sessionmaker, user)  # mcc 5411: groceries
+
+    await recognise(sessionmaker, session, storage, user, SHOP)
+
+    (expense,) = await all_expenses(session)
+    assert expense.category_id == groceries.id and expense.merchant == "Сільпо"
+
+
+async def test_a_receipt_recognised_again_updates_the_same_expense(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    session: AsyncSession,
+    storage: LocalStorage,
+    user: User,
+) -> None:
+    session.add(Category(name="Інше"))
+    await session.commit()
+    receipt = await recognise(sessionmaker, session, storage, user, SHOP)
+    receipt.status = ReceiptStatus.PENDING
+    await session.commit()
+    undated = SHOP.model_copy(update={"purchased_at": None, "total": Decimal("99.00")})
+
+    worker = ReceiptWorker(sessionmaker, storage, RecognitionPipeline([Fake(undated)]))
+    await worker.run_once()
+
+    (expense,) = await all_expenses(session)
+    assert expense.receipt_id == receipt.id and expense.amount == Decimal("99.00")
+    assert expense.spent_at == PAID + timedelta(minutes=4)  # the printed time is not lost

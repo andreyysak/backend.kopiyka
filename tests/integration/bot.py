@@ -110,13 +110,20 @@ class BotClient:
         )
         return await self.feed(message=message)
 
-    async def press(self, data: str, *, user_id: int = 42) -> list[Any]:
-        """Press an inline button under one of the bot's messages."""
-        message = Message(
-            message_id=500,
-            date=datetime.now(UTC),
-            chat=Chat(id=user_id, type="private"),
-            text="чек",
+    async def press(self, data: str, *, user_id: int = 42, orphan: bool = False) -> list[Any]:
+        """Press an inline button under one of the bot's messages.
+
+        `orphan`: Telegram no longer has the message the button was under.
+        """
+        message = (
+            None
+            if orphan
+            else Message(
+                message_id=500,
+                date=datetime.now(UTC),
+                chat=Chat(id=user_id, type="private"),
+                text="чек",
+            )
         )
         sender = User(id=user_id, is_bot=False, first_name="Андрій")
         query = CallbackQuery(

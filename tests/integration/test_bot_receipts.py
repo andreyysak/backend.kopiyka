@@ -1,3 +1,4 @@
+import asyncio
 from decimal import Decimal
 from pathlib import Path
 
@@ -28,9 +29,7 @@ class Fake:
 
 @pytest.fixture
 def bot(sessionmaker: async_sessionmaker[AsyncSession], tmp_path: Path) -> BotClient:
-    client = BotClient(sessionmaker, storage_dir=tmp_path, max_upload_mb=1)
-    client.dispatcher["albums"].quiet_period = 0.05
-    return client
+    return BotClient(sessionmaker, storage_dir=tmp_path, max_upload_mb=1)
 
 
 @pytest.fixture
@@ -112,10 +111,18 @@ async def test_unsupported_files(
 
 async def test_album_gets_one_answer(bot: BotClient, session: AsyncSession) -> None:
     first, second = image_bytes(), image_bytes(size=(20, 30))
+    albums = bot.dispatcher["albums"]
+    quiet = asyncio.Event()  # the album is "complete" only when the test says so
+
+    async def wait_for_the_test(seconds: float) -> None:
+        await quiet.wait()
+
+    albums.sleep = wait_for_the_test
     for number, data in enumerate((first, second, first), 1):
         assert await bot.send_file(data, group="g", message_id=number) == []
+    quiet.set()
 
-    await bot.dispatcher["albums"].wait()
+    await albums.wait()
 
     [reply] = bot.session.sent
     assert "Прийнято 2 чеки" in reply.text and "раніше: 1" in reply.text

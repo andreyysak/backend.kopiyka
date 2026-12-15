@@ -67,4 +67,4 @@ jobs:
           uv run alembic check
 
       - name: Tests
-        run: uv run pytest
+        run: uv run pytest --cov

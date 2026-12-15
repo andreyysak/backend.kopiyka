@@ -14,6 +14,7 @@ from starlette.types import Message, Receive, Scope, Send
 
 from app import main as app_main
 from app.api.middleware import RequestContextMiddleware
+from app.bot.failure_alerter import FailureAlerter
 from app.bot.middlewares.limits import CLOSED
 from app.core.config import Settings
 from app.db.session import get_session
@@ -221,3 +222,45 @@ async def test_seed_script(
 def test_openapi_export() -> None:
     schema = json.loads(export_openapi.openapi_json())
     assert "/api/v1/expenses" in schema["paths"]
+
+
+async def test_the_failure_watch_runs_with_the_app_only_for_an_admin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    events: list[str] = []
+
+    async def polling(self: Dispatcher, *args: Any, **kwargs: Any) -> None:
+        await asyncio.Event().wait()
+
+    async def run_forever(self: FailureAlerter) -> None:
+        events.append(f"watching for {self.settings.admin_telegram_id}")
+        try:
+            await asyncio.Event().wait()
+        finally:
+            events.append("stopped")
+
+    monkeypatch.setattr(Dispatcher, "start_polling", polling)
+    monkeypatch.setattr(FailureAlerter, "run_forever", run_forever)
+
+    async with running(Settings(admin_telegram_id=7)):
+        await asyncio.sleep(0)
+    async with running(Settings()):
+        await asyncio.sleep(0)
+
+    assert events == ["watching for 7", "stopped"]
+
+
+async def test_a_failed_startup_still_closes_what_was_opened(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def set_webhook(self: Bot, url: str, **kwargs: Any) -> bool:
+        raise RuntimeError("telegram refused")
+
+    monkeypatch.setattr(Bot, "set_webhook", set_webhook)
+    settings = Settings(
+        bot_mode="webhook", webhook_base_url="https://example.test/", webhook_secret=SECRET
+    )
+
+    with pytest.raises(RuntimeError, match="telegram refused"):
+        async with running(settings):
+            pass

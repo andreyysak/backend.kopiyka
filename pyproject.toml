@@ -70,3 +70,5 @@ concurrency = ["greenlet", "thread"]
 [tool.coverage.report]
 show_missing = true
 skip_covered = true
+fail_under = 100  # every line and branch of app/ is tested; new code must be too
+exclude_also = ["if __name__ == .__main__.:"]

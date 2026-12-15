@@ -3,7 +3,7 @@
 import re
 from collections.abc import Callable
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from urllib.parse import parse_qs, urlsplit
 from zoneinfo import ZoneInfo
 
@@ -59,10 +59,7 @@ def parse_qr(text: str) -> ExtractedReceipt | None:
 def _amount(value: str | None) -> Decimal | None:
     if not value or not _AMOUNT.fullmatch(value):
         return None
-    try:
-        amount = Decimal(value.replace(",", "."))
-    except InvalidOperation:
-        return None
+    amount = Decimal(value.replace(",", "."))  # the pattern above leaves only digits
     return amount.quantize(Decimal("0.01")) if amount > 0 else None
 
 
