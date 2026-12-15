@@ -48,6 +48,7 @@ jobs:
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
+          python-version: "3.12"  # the committed openapi.json depends on the Python version
 
       - name: Install dependencies
         run: uv sync --frozen
