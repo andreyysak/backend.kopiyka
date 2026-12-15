@@ -214,9 +214,25 @@ def idle_worker(
     return ReceiptWorker(sessionmaker, storage, parse, notifier=Notifications())
 
 
-async def test_an_idle_worker_waits_and_stops_promptly(idle_worker: ReceiptWorker) -> None:
+async def test_an_idle_worker_waits_and_stops_promptly(
+    idle_worker: ReceiptWorker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    looked: list[str] = []
+
+    async def nothing_to_do() -> bool:
+        looked.append("queue")
+        return False
+
+    async def nothing_stale() -> None:
+        looked.append("stale")
+
+    # The database is not the point here: the loop must wait for a signal, not spin
+    monkeypatch.setattr(idle_worker, "run_once", nothing_to_do)
+    monkeypatch.setattr(idle_worker, "recover_stale", nothing_stale)
+
     idle_worker.start()
-    await asyncio.sleep(0.3)  # it found nothing and went to wait for a new receipt
+    await asyncio.sleep(0.1)
+    assert looked == ["queue", "stale"] * idle_worker.concurrency
 
     await asyncio.wait_for(idle_worker.stop(), timeout=2)
 
