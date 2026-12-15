@@ -21,6 +21,7 @@ from app.receipts.errors import RecognitionError
 from app.receipts.extractors.base import ExtractedReceipt
 from app.services.categorizer import Categorizer
 from app.services.currency import CurrencyService
+from app.services.matching import PurchaseMatcher
 
 # Column limits: anything larger is a misreading, not a purchase
 MAX_AMOUNT = Decimal("9999999999.99")
@@ -129,14 +130,22 @@ class RecognitionService:
             .where(Expense.receipt_id == receipt.id)
             .options(selectinload(Expense.category))
         )
+        assert found.total is not None
+        currency = found.currency or user.default_currency
         if expense is None:
+            # The same purchase may already be here as a card payment: complete it
+            paid = await PurchaseMatcher(self.session).bank_expense_for_receipt(
+                user.id, found.total, currency, receipt.parsed_at
+            )
+            if paid is not None:
+                await self._complete_payment(paid, receipt, user, found)
+                return
             expense = Expense(user_id=user.id, receipt_id=receipt.id, source=ExpenseSource.RECEIPT)
             self.session.add(expense)
-        assert found.total is not None
         expense.deleted_at = None  # processing is only ever asked for by the user
         expense.amount = found.total
         # The currency printed on the receipt; the user's own only when none could be told
-        expense.currency = found.currency or user.default_currency
+        expense.currency = currency
         expense.merchant = receipt.parsed_merchant
         if receipt.parsed_at:  # otherwise the database default: the upload moment
             expense.spent_at = receipt.parsed_at
@@ -145,6 +154,18 @@ class RecognitionService:
                 user.id, expense.merchant, [item.name for item in found.items]
             )
         await CurrencyService(self.session).apply(expense, user)
+        await self.session.flush()
+
+    async def _complete_payment(
+        self, expense: Expense, receipt: Receipt, user: User, found: ExtractedReceipt
+    ) -> None:
+        """The bank gave the sum and the time; the receipt adds the seller and the lines."""
+        expense.receipt_id = receipt.id
+        expense.merchant = receipt.parsed_merchant or expense.merchant
+        if expense.category_id is None:
+            expense.category_id = await self.categorizer.choose(
+                user.id, expense.merchant, [item.name for item in found.items]
+            )
         await self.session.flush()
 
 

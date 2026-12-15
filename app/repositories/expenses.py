@@ -1,14 +1,14 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
-from sqlalchemy import ColumnElement, UnaryExpression, func, or_, select
+from sqlalchemy import ColumnElement, UnaryExpression, exists, func, or_, select
 from sqlalchemy.orm import selectinload
 
-from app.db.models import Expense, ExpenseSource, Receipt
+from app.db.models import BankTransaction, Expense, ExpenseSource, Receipt
 from app.repositories.base import BaseRepository
 
 
@@ -115,3 +115,39 @@ class ExpenseRepository(BaseRepository[Expense]):
             .execution_options(populate_existing=True)
         )
         return (await self.session.scalars(query)).all(), total or 0
+
+    async def same_purchase(
+        self,
+        user_id: int,
+        *,
+        amount: Decimal,
+        currency: str,
+        at: datetime,
+        window: timedelta,
+        source: ExpenseSource,
+    ) -> Sequence[Expense]:
+        """Expenses that may be the other half of one purchase (a card payment and its receipt).
+
+        A BANK one still lacks a receipt. A RECEIPT one has a printed time and is not yet
+        tied to a bank operation. At most two come back: two already mean "not sure".
+        """
+        conditions = [
+            Expense.user_id == user_id,
+            Expense.deleted_at.is_(None),
+            Expense.source == source,
+            Expense.amount == amount,
+            Expense.currency == currency,
+        ]
+        if source is ExpenseSource.BANK:
+            conditions += [
+                Expense.receipt_id.is_(None),
+                Expense.spent_at.between(at - window, at + window),
+            ]
+        else:
+            printed = select(Receipt.parsed_at).where(Receipt.id == Expense.receipt_id)
+            conditions += [
+                printed.scalar_subquery().between(at - window, at + window),
+                ~exists().where(BankTransaction.expense_id == Expense.id),
+            ]
+        query = select(Expense).where(*conditions).order_by(Expense.id).limit(2)
+        return (await self.session.scalars(query)).all()

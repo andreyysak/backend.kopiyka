@@ -12,6 +12,7 @@ from app.repositories.categories import CategoryRepository
 from app.repositories.expenses import ExpenseRepository
 from app.services.categorizer import Categorizer
 from app.services.currency import CurrencyService
+from app.services.matching import PurchaseMatcher
 
 logger = structlog.get_logger(__name__)
 
@@ -29,6 +30,7 @@ class BankImportService:
         self.categories = CategoryRepository(session)
         self.categorizer = Categorizer(session)
         self.currency = CurrencyService(session)
+        self.matcher = PurchaseMatcher(session)
 
     async def import_statements(
         self, user: User, info: ClientInfo, statements: dict[str, list[StatementItem]]
@@ -55,20 +57,10 @@ class BankImportService:
                     continue
                 expense = None
                 if not self._is_skipped(item, account, statements, info):
-                    learned = await self.categorizer.learned(user.id, item.description[:255])
-                    expense = Expense(
-                        user_id=user.id,
-                        amount=_money(-item.amount),
-                        currency=currency,
-                        spent_at=datetime.fromtimestamp(item.time, UTC),
-                        merchant=item.description[:255] or None,
-                        note=item.comment,
-                        category_id=learned or category_ids.get(rules.category_name(item.mcc)),
-                        source=ExpenseSource.BANK,
-                    )
-                    await self.currency.apply(expense, user)
-                    await self.expenses.add(expense)
-                    created += 1
+                    expense = await self._completed_receipt(user, item, currency)
+                    if expense is None:
+                        expense = await self._new_expense(user, item, currency, category_ids)
+                        created += 1
                 known[item.id] = await self.bank.add(
                     BankTransaction(
                         user_id=user.id,
@@ -84,6 +76,37 @@ class BankImportService:
                     )
                 )
         return created
+
+    async def _completed_receipt(
+        self, user: User, item: StatementItem, currency: str
+    ) -> Expense | None:
+        """The receipt of this payment came first: the payment only completes its expense."""
+        paid_at = datetime.fromtimestamp(item.time, UTC)
+        expense = await self.matcher.receipt_expense_for_bank(
+            user.id, _money(-item.amount), currency, paid_at
+        )
+        if expense is not None:
+            expense.spent_at = paid_at  # the bank knows the time better than the receipt
+            await self.currency.apply(expense, user)
+            await self.expenses.session.flush()
+        return expense
+
+    async def _new_expense(
+        self, user: User, item: StatementItem, currency: str, category_ids: dict[str, int]
+    ) -> Expense:
+        learned = await self.categorizer.learned(user.id, item.description[:255])
+        expense = Expense(
+            user_id=user.id,
+            amount=_money(-item.amount),
+            currency=currency,
+            spent_at=datetime.fromtimestamp(item.time, UTC),
+            merchant=item.description[:255] or None,
+            note=item.comment,
+            category_id=learned or category_ids.get(rules.category_name(item.mcc)),
+            source=ExpenseSource.BANK,
+        )
+        await self.currency.apply(expense, user)
+        return await self.expenses.add(expense)
 
     @staticmethod
     def _is_skipped(

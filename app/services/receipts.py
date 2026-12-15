@@ -208,7 +208,10 @@ class ReceiptService:
         if receipt.status == ReceiptStatus.PROCESSING:
             raise ConflictError("Чек ще обробляється", code="receipt_processing")
         if expense_id := await self.expense_id(receipt):
-            await ExpenseService(self.session).delete(user_id, expense_id)
+            expenses = ExpenseService(self.session)
+            # A card payment completed by this receipt is still a payment: only the receipt goes
+            if (await expenses.get(user_id, expense_id)).source is not ExpenseSource.BANK:
+                await expenses.delete(user_id, expense_id)
         storage_key = receipt.storage_key
         await self.receipts.delete(receipt)
         return storage_key
