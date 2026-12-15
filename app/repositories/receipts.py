@@ -109,3 +109,23 @@ class ReceiptRepository(BaseRepository[Receipt]):
             .returning(Receipt.id)
         )
         return len((await self.session.scalars(statement)).all())
+
+    async def recent_outcomes(self, limit: int) -> Sequence[tuple[int, ReceiptStatus, str | None]]:
+        """How the latest finished recognitions ended, newest first: (id, status, error code)."""
+        query = (
+            select(Receipt.id, Receipt.status, Receipt.error_message)
+            .where(
+                Receipt.processed_at.is_not(None),
+                Receipt.status.in_(
+                    [
+                        ReceiptStatus.PARSED,
+                        ReceiptStatus.CONFIRMED,
+                        ReceiptStatus.DUPLICATE,
+                        ReceiptStatus.FAILED,
+                    ]
+                ),
+            )
+            .order_by(Receipt.processed_at.desc(), Receipt.id.desc())
+            .limit(limit)
+        )
+        return [(row[0], row[1], row[2]) for row in await self.session.execute(query)]

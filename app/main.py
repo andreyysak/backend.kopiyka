@@ -18,11 +18,13 @@ from app.api.errors import register_error_handlers
 from app.api.middleware import RequestContextMiddleware
 from app.api.v1.router import api_router
 from app.bot.budget_alerter import BudgetAlerter
+from app.bot.failure_alerter import FailureAlerter
 from app.bot.notifier import BotNotifier
 from app.bot.routers.reports import COMMANDS
 from app.bot.setup import create_dispatcher
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
+from app.core.monitoring import setup_sentry
 from app.db.engine import create_engine
 from app.db.session import create_sessionmaker
 from app.monobank.client import MonobankClient
@@ -87,6 +89,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     bank_sync: asyncio.Task[None] | None = None
     alerts: asyncio.Task[None] | None = None
     rates: asyncio.Task[None] | None = None
+    failures: asyncio.Task[None] | None = None
     bank_http = httpx.AsyncClient(timeout=30)
     try:
         if settings.bot_mode == "polling":
@@ -106,6 +109,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         worker.start()
         alerter = BudgetAlerter(sessionmaker, bot, settings)
         alerts = asyncio.create_task(alerter.run_forever())
+        if settings.admin_telegram_id is not None:
+            failures = asyncio.create_task(
+                FailureAlerter(sessionmaker, bot, settings).run_forever()
+            )
         rate_sync = RateSync(
             sessionmaker, NbuClient(bank_http), interval=timedelta(hours=settings.rates_sync_hours)
         )
@@ -124,6 +131,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             bank_sync.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await bank_sync
+        if failures:
+            failures.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await failures
         if rates:
             rates.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -148,6 +159,7 @@ def _operation_id(route: APIRoute) -> str:
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.env)
+    setup_sentry(settings)
 
     app = FastAPI(
         title="Kopiyka API",

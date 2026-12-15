@@ -53,6 +53,13 @@ class Settings(BaseSettings):
 
     budget_check_seconds: float = Field(default=30, gt=0)
 
+    # Operations. Sentry is off without a DSN; the admin gets a Telegram message when
+    # recognition keeps failing (a broken Tesseract or a full disk, not one bad photo)
+    sentry_dsn: SecretStr | None = None
+    admin_telegram_id: int | None = None
+    failure_alert_streak: int = Field(default=5, gt=0)
+    failure_check_seconds: float = Field(default=60, gt=0)
+
     cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:4200"]
     frontend_url: str = "http://localhost:4200"
 

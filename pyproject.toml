@@ -24,6 +24,7 @@ dependencies = [
     "zxing-cpp>=3.2.2",
     "pypdfium2>=5.15.2",
     "pytesseract>=0.3.13",
+    "sentry-sdk[fastapi]>=3.1.0",
 ]
 
 [dependency-groups]
