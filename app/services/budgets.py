@@ -91,11 +91,17 @@ class BudgetService:
         await self.budgets.delete(await self.get(user_id, budget_id))
 
     async def get_budget_progress(self, user: User, month: date) -> Sequence[BudgetProgress]:
-        """Progress of every active budget. Only expenses in the budget's currency count."""
+        """Progress of every active budget.
+
+        A budget in the user's base currency counts everything, converted at the rate of the day;
+        one in another currency counts only the expenses in that currency.
+        """
         budgets = await self.budgets.list_active(user.id)
         start, end = month_bounds(month, user.timezone)
         sums = {
-            currency: await self.budgets.spent_by_category(user.id, currency, start, end)
+            currency: await self.budgets.spent_by_category(
+                user.id, currency, start, end, base=currency == user.default_currency
+            )
             for currency in {budget.currency for budget in budgets}
         }
 

@@ -27,6 +27,8 @@ from app.db.engine import create_engine
 from app.db.session import create_sessionmaker
 from app.monobank.client import MonobankClient
 from app.monobank.sync import MonobankSync
+from app.rates.nbu import NbuClient
+from app.rates.sync import RateSync
 from app.receipts.extractors.ocr import OcrExtractor
 from app.receipts.extractors.qr import QrExtractor
 from app.receipts.pipeline import RecognitionPipeline
@@ -84,6 +86,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     polling: asyncio.Task[None] | None = None
     bank_sync: asyncio.Task[None] | None = None
     alerts: asyncio.Task[None] | None = None
+    rates: asyncio.Task[None] | None = None
     bank_http = httpx.AsyncClient(timeout=30)
     try:
         if settings.bot_mode == "polling":
@@ -103,6 +106,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         worker.start()
         alerter = BudgetAlerter(sessionmaker, bot, settings)
         alerts = asyncio.create_task(alerter.run_forever())
+        rate_sync = RateSync(
+            sessionmaker, NbuClient(bank_http), interval=timedelta(hours=settings.rates_sync_hours)
+        )
+        rates = asyncio.create_task(rate_sync.run_forever())
         if settings.monobank_token and settings.monobank_telegram_id:
             sync = MonobankSync(
                 sessionmaker,
@@ -117,6 +124,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             bank_sync.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await bank_sync
+        if rates:
+            rates.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await rates
         await bank_http.aclose()
         if alerts:
             alerts.cancel()

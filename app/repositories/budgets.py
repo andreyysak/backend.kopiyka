@@ -21,17 +21,22 @@ class BudgetRepository(BaseRepository[Budget]):
         return (await self.session.scalars(query)).all()
 
     async def spent_by_category(
-        self, user_id: int, currency: str, start: datetime, end: datetime
+        self, user_id: int, currency: str, start: datetime, end: datetime, *, base: bool
     ) -> dict[int | None, Decimal]:
-        """Sums of the user's expenses in [start, end), keyed by category."""
+        """Sums of the user's expenses in [start, end), keyed by category.
+
+        `base`: the budget is in the user's base currency, so every expense counts, converted.
+        Otherwise only expenses in the budget's own currency do.
+        """
+        amount = Expense.amount_base if base else Expense.amount
         query = (
-            select(Expense.category_id, func.sum(Expense.amount))
+            select(Expense.category_id, func.coalesce(func.sum(amount), 0))
             .where(
                 Expense.user_id == user_id,
-                Expense.currency == currency,
                 Expense.deleted_at.is_(None),
                 Expense.spent_at >= start,
                 Expense.spent_at < end,
+                amount.is_not(None) if base else Expense.currency == currency,
             )
             .group_by(Expense.category_id)
         )

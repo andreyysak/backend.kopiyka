@@ -4,6 +4,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import User
 from app.repositories.users import UserRepository
+from app.services.currency import CurrencyService
 
 
 class TelegramProfile(Protocol):
@@ -41,11 +42,17 @@ class UserService:
     async def update_preferences(
         self, user: User, *, timezone: str | None = None, default_currency: str | None = None
     ) -> User:
+        # Sums follow the base currency and the day, which depends on the timezone
+        reconvert = (timezone is not None and timezone != user.timezone) or (
+            default_currency is not None and default_currency != user.default_currency
+        )
         if timezone is not None:
             user.timezone = timezone
         if default_currency is not None:
             user.default_currency = default_currency
         await self.users.session.flush()
+        if reconvert:
+            await CurrencyService(self.users.session).recompute_user(user)
         return user
 
     @staticmethod

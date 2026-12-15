@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -12,6 +12,7 @@ from app.receipts.extractors.base import ExtractedItem, ExtractedReceipt
 from app.receipts.pipeline import RecognitionPipeline
 from app.receipts.storage import LocalStorage
 from app.receipts.worker import ReceiptWorker
+from app.repositories.rates import RateRepository
 from app.services.expenses import ExpenseService
 from tests.integration.test_models import make_receipt
 
@@ -167,3 +168,21 @@ async def test_unknown_currency_and_date_fall_back_to_the_user(
     expense = await expense_of(session, receipt)
     assert expense is not None and expense.currency == user.default_currency
     assert expense.spent_at is not None and receipt.parsed_currency is None
+
+
+async def test_recognised_expense_is_converted_to_the_base_currency(
+    sessionmaker: async_sessionmaker[AsyncSession],
+    session: AsyncSession,
+    storage: LocalStorage,
+    user: User,
+    categories: dict[str, int],
+) -> None:
+    user.timezone = "Europe/Bratislava"
+    await RateRepository(session).save(date(2026, 12, 12), {"EUR": Decimal("48.00")})
+    await session.commit()
+
+    receipt = await recognise(sessionmaker, session, storage, user, "a", ocr=LIDL)
+
+    expense = await expense_of(session, receipt)
+    assert expense is not None and (expense.amount, expense.currency) == (Decimal("6.35"), "EUR")
+    assert expense.amount_base == Decimal("304.80")  # 6.35 EUR to UAH on the day of the receipt

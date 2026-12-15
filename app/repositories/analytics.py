@@ -1,4 +1,8 @@
-"""SQL aggregates over a user's expenses. Deleted ones never count."""
+"""SQL aggregates over a user's expenses. Deleted ones never count.
+
+Money is `amount_base`: in the user's base currency. An expense without it (no rate yet) is
+left out of every sum and only shown by `unconverted`.
+"""
 
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -65,37 +69,43 @@ def _period(user_id: int, start: datetime, end: datetime) -> list[ColumnElement[
     ]
 
 
+def _converted(user_id: int, start: datetime, end: datetime) -> list[ColumnElement[bool]]:
+    return [*_period(user_id, start, end), Expense.amount_base.is_not(None)]
+
+
 class AnalyticsRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def totals(self, user_id: int, start: datetime, end: datetime) -> dict[str, Totals]:
-        """Per currency in [start, end): amounts in different currencies are never added up."""
+    async def totals(self, user_id: int, start: datetime, end: datetime) -> Totals:
+        """Everything in [start, end) that has a sum in the base currency."""
+        query = select(
+            func.coalesce(func.sum(Expense.amount_base), 0),
+            func.count(),
+            func.count(Expense.receipt_id),
+        ).where(*_converted(user_id, start, end))
+        total, count, receipts = (await self.session.execute(query)).one()
+        return Totals(Decimal(total).quantize(Decimal("0.01")), count, receipts)
+
+    async def unconverted(self, user_id: int, start: datetime, end: datetime) -> dict[str, Decimal]:
+        """What waits for a rate, per currency: shown apart, never added to the totals."""
         query = (
-            select(
-                Expense.currency,
-                func.sum(Expense.amount),
-                func.count(),
-                func.count(Expense.receipt_id),
-            )
-            .where(*_period(user_id, start, end))
+            select(Expense.currency, func.sum(Expense.amount))
+            .where(*_period(user_id, start, end), Expense.amount_base.is_(None))
             .group_by(Expense.currency)
         )
-        rows = await self.session.execute(query)
-        return {
-            currency: Totals(total, count, receipts) for currency, total, count, receipts in rows
-        }
+        return {currency: total for currency, total in await self.session.execute(query)}
 
     async def by_category(
-        self, user_id: int, currency: str, start: datetime, end: datetime
+        self, user_id: int, start: datetime, end: datetime
     ) -> Sequence[CategoryTotal]:
         """The largest first; expenses without a category form one row."""
-        total = func.sum(Expense.amount)
+        total = func.coalesce(func.sum(Expense.amount_base), 0)
         query = (
             select(Category.id, Category.name, Category.icon, Category.color, total, func.count())
             .select_from(Expense)
             .outerjoin(Category, Category.id == Expense.category_id)
-            .where(*_period(user_id, start, end), Expense.currency == currency)
+            .where(*_converted(user_id, start, end))
             .group_by(Category.id)
             .order_by(total.desc(), Category.id)
         )
@@ -104,7 +114,6 @@ class AnalyticsRepository:
     async def timeseries(
         self,
         user_id: int,
-        currency: str,
         start: datetime,
         end: datetime,
         *,
@@ -115,14 +124,14 @@ class AnalyticsRepository:
     ) -> Sequence[Bucket]:
         """Sums per `unit` (day, week or month) of the local time; empty ones are zeros."""
         assert unit in ("day", "week", "month")  # goes into the SQL text
-        conditions = [*_period(user_id, start, end), Expense.currency == currency]
+        conditions = _converted(user_id, start, end)
         if category_id is not None:
             conditions.append(Expense.category_id == category_id)
         local = func.timezone(timezone, Expense.spent_at)
         rows = (
             select(
                 cast(func.date_trunc(literal_column(f"'{unit}'"), local), Date).label("bucket"),
-                Expense.amount,
+                Expense.amount_base.label("amount"),
             )
             .where(*conditions)
             .subquery()
@@ -155,12 +164,12 @@ class AnalyticsRepository:
         return [Bucket(*row) for row in await self.session.execute(query)]
 
     async def merchants(
-        self, user_id: int, currency: str, start: datetime, end: datetime
+        self, user_id: int, start: datetime, end: datetime
     ) -> Sequence[MerchantTotal]:
         """As written on the expenses: different spellings are still apart."""
         query = (
-            select(Expense.merchant, func.sum(Expense.amount), func.count())
-            .where(*_period(user_id, start, end), Expense.currency == currency)
+            select(Expense.merchant, func.coalesce(func.sum(Expense.amount_base), 0), func.count())
+            .where(*_converted(user_id, start, end))
             .where(func.trim(Expense.merchant) != "")
             .group_by(Expense.merchant)
         )
@@ -171,7 +180,6 @@ class AnalyticsRepository:
     async def items(
         self,
         user_id: int,
-        currency: str,
         start: datetime,
         end: datetime,
         *,
@@ -183,10 +191,18 @@ class AnalyticsRepository:
             "key"
         )
         lines = (
-            select(key, ReceiptItem.name, ReceiptItem.total, ReceiptItem.quantity)
+            select(
+                key,
+                ReceiptItem.name,
+                # A line in the receipt's currency, at the rate its expense was converted by
+                func.round(ReceiptItem.total * Expense.amount_base / Expense.amount, 2).label(
+                    "total"
+                ),
+                ReceiptItem.quantity,
+            )
             .join(Receipt, Receipt.id == ReceiptItem.receipt_id)
             .join(Expense, Expense.receipt_id == Receipt.id)
-            .where(*_period(user_id, start, end), Expense.currency == currency)
+            .where(*_converted(user_id, start, end))
             .where(ReceiptItem.total > 0)  # discounts are not goods
             .subquery()
         )

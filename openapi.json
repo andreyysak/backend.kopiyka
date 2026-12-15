@@ -4197,6 +4197,21 @@
               "EUR"
             ]
           },
+          "amount_base": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Base",
+            "description": "The amount in the user's default currency at the rate of the day it was spent; null while there is no rate yet",
+            "examples": [
+              "262.15"
+            ]
+          },
           "spent_at": {
             "type": "string",
             "format": "date-time",
@@ -4277,6 +4292,7 @@
           "id",
           "amount",
           "currency",
+          "amount_base",
           "spent_at",
           "merchant",
           "note",
@@ -4338,6 +4354,21 @@
             "title": "Currency",
             "examples": [
               "EUR"
+            ]
+          },
+          "amount_base": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Base",
+            "description": "The amount in the user's default currency at the rate of the day it was spent; null while there is no rate yet",
+            "examples": [
+              "262.15"
             ]
           },
           "spent_at": {
@@ -4410,6 +4441,7 @@
           "id",
           "amount",
           "currency",
+          "amount_base",
           "spent_at",
           "merchant",
           "note",

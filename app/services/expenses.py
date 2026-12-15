@@ -11,6 +11,7 @@ from app.db.models import Expense, ExpenseSource, User
 from app.repositories.expenses import ExpenseFilters, ExpenseRepository, ExpenseSort
 from app.services.categories import CategoryService
 from app.services.categorizer import Categorizer
+from app.services.currency import CurrencyService
 
 
 class ExpenseService:
@@ -18,6 +19,7 @@ class ExpenseService:
         self.expenses = ExpenseRepository(session)
         self.categories = CategoryService(session)
         self.categorizer = Categorizer(session)
+        self.currency = CurrencyService(session)
 
     async def search(
         self,
@@ -67,6 +69,7 @@ class ExpenseService:
         )
         if spent_at is not None:  # otherwise the database default: now
             expense.spent_at = spent_at
+        await self.currency.apply(expense, user)
         await self.expenses.add(expense)
         return await self.get(user.id, expense.id)
 
@@ -80,6 +83,9 @@ class ExpenseService:
             await self._check_category(user_id, new_category)
         for field, value in changes.items():
             setattr(expense, field, value)
+        if changes.keys() & {"amount", "currency", "spent_at"}:
+            user = await self.expenses.session.get_one(User, user_id)
+            await self.currency.apply(expense, user)
         if new_category is not None:
             await self.categorizer.remember(user_id, expense.merchant or expense.note, new_category)
         await self.expenses.session.flush()

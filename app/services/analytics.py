@@ -18,7 +18,6 @@ from app.repositories.analytics import (
     ItemSort,
     ItemTotal,
     MerchantTotal,
-    Totals,
 )
 from app.services.categories import CategoryService
 from app.services.merchants import normalize_merchant
@@ -115,14 +114,14 @@ class AnalyticsService:
     async def by_category(self, user: User, first: date, last: date) -> Sequence[CategoryTotal]:
         """Both dates included, the largest category first."""
         start, end = _moments(user, (first, last + timedelta(days=1)))
-        return await self.analytics.by_category(user.id, user.default_currency, start, end)
+        return await self.analytics.by_category(user.id, start, end)
 
     async def top_merchants(
         self, user: User, first: date, last: date, limit: int
     ) -> Sequence[MerchantTotal]:
         """Both dates included; spellings of one shop are added up, the dearest first."""
         start, end = _moments(user, (first, last + timedelta(days=1)))
-        rows = await self.analytics.merchants(user.id, user.default_currency, start, end)
+        rows = await self.analytics.merchants(user.id, start, end)
         shops: dict[str, list[MerchantTotal]] = {}
         for row in rows:
             shops.setdefault(normalize_merchant(row.merchant).casefold(), []).append(row)
@@ -144,9 +143,7 @@ class AnalyticsService:
         self, user: User, first: date, last: date, *, sort: ItemSort, limit: int
     ) -> Sequence[ItemTotal]:
         start, end = _moments(user, (first, last + timedelta(days=1)))
-        return await self.analytics.items(
-            user.id, user.default_currency, start, end, sort=sort, limit=limit
-        )
+        return await self.analytics.items(user.id, start, end, sort=sort, limit=limit)
 
     async def timeseries(
         self,
@@ -166,7 +163,6 @@ class AnalyticsService:
         start, end = _moments(user, (first, last + timedelta(days=1)))
         return await self.analytics.timeseries(
             user.id,
-            user.default_currency,
             start,
             end,
             unit=unit.value,
@@ -213,12 +209,11 @@ class AnalyticsService:
         previous: tuple[date, date],
         today: date,
     ) -> Summary:
-        """In the user's currency; other currencies are listed apart."""
-        totals = await self.analytics.totals(user.id, *_moments(user, current))
-        before = await self.analytics.totals(user.id, *_moments(user, previous))
+        """In the user's base currency; what has no rate yet is listed apart."""
+        mine = await self.analytics.totals(user.id, *_moments(user, current))
+        previous_total = (await self.analytics.totals(user.id, *_moments(user, previous))).total
         currency = user.default_currency
-        mine = totals.get(currency, Totals())
-        previous_total = before.get(currency, Totals()).total
+        waiting = await self.analytics.unconverted(user.id, *_moments(user, current))
         days_elapsed = max(0, (min(today + timedelta(days=1), current[1]) - current[0]).days)
         change = None
         if previous_total and days_elapsed:  # a period still ahead has nothing to compare
@@ -236,12 +231,8 @@ class AnalyticsService:
             previous_to=previous[1] - timedelta(days=1),
             previous_total=previous_total,
             change_pct=change,
-            categories=await self.analytics.by_category(
-                user.id, currency, *_moments(user, current)
-            ),
-            other_currencies={
-                code: value.total for code, value in sorted(totals.items()) if code != currency
-            },
+            categories=await self.analytics.by_category(user.id, *_moments(user, current)),
+            other_currencies=dict(sorted(waiting.items())),
             days_elapsed=days_elapsed,
         )
 

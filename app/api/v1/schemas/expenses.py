@@ -95,6 +95,11 @@ class ExpenseRead(BaseModel):
     id: int
     amount: Decimal = Field(examples=["6.35"])
     currency: str = Field(examples=["EUR"])
+    amount_base: Decimal | None = Field(
+        description="The amount in the user's default currency at the rate of the day it was "
+        "spent; null while there is no rate yet",
+        examples=["262.15"],
+    )
     spent_at: datetime
     merchant: str | None = Field(examples=["Lidl"])
     note: str | None

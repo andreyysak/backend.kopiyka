@@ -25,6 +25,8 @@ async def spend(
         user_id=user.id,
         amount=Decimal(amount),
         currency=currency,
+        # No rates here: only the user's own currency has a base sum, like after the migration
+        amount_base=Decimal(amount) if currency == user.default_currency else None,
         spent_at=datetime.fromisoformat(moment).replace(tzinfo=KYIV),
         source=ExpenseSource.MANUAL_BOT,
         **fields,

@@ -41,6 +41,9 @@ class Settings(BaseSettings):
     monobank_telegram_id: int | None = None  # whose expenses these are
     monobank_sync_minutes: int = Field(default=10, gt=0)
 
+    # National Bank of Ukraine rates, for amounts in a currency other than the user's own
+    rates_sync_hours: int = Field(default=6, gt=0)
+
     # Protect OCR and the bot from floods; an album is up to 10 messages at once
     receipts_daily_limit: int = Field(default=50, gt=0)
     throttle_rate: float = Field(default=1.0, gt=0)  # messages per second in the long run

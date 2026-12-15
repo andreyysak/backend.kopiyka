@@ -36,6 +36,9 @@ class Expense(IdMixin, TimestampMixin, Base):
     )
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2))
     currency: Mapped[str] = mapped_column(String(3))
+    # `amount` in the user's base currency at the rate of the day it was spent. NULL while
+    # there is no rate yet: such expenses are reported apart, never added to the totals
+    amount_base: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     spent_at: Mapped[datetime] = mapped_column(server_default=func.now())
     merchant: Mapped[str | None] = mapped_column(String(255))
     note: Mapped[str | None] = mapped_column(Text)

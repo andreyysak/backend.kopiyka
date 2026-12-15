@@ -32,6 +32,7 @@ from app.receipts.files import prepare
 from app.receipts.storage import Storage
 from app.repositories.receipts import ReceiptRepository
 from app.services.categorizer import Categorizer
+from app.services.currency import CurrencyService
 from app.services.expenses import ExpenseService
 
 
@@ -191,6 +192,7 @@ class ReceiptService:
         expense.currency = currency or user.default_currency
         if expense.category_id is None:
             expense.category_id = await Categorizer(self.session).choose(user.id, expense.merchant)
+        await CurrencyService(self.session).apply(expense, user)
         receipt.status = ReceiptStatus.CONFIRMED
         receipt.extractor = ReceiptExtractorName.MANUAL
         receipt.error_message = None

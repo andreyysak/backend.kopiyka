@@ -1,5 +1,6 @@
 """Conflicts and races in the services."""
 
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from app.core.exceptions import ConflictError, UnauthorizedError
 from app.db.models import Category, Expense, ReceiptSource, ReceiptStatus, User
 from app.receipts.storage import LocalStorage
 from app.repositories.categories import CategoryRepository
+from app.repositories.rates import RateRepository
 from app.services.auth import AuthService
 from app.services.categories import CategoryService
 from app.services.expenses import ExpenseService
@@ -77,6 +79,24 @@ async def test_manual_entry_restores_a_deleted_expense(
 
     expense = await session.get_one(Expense, expense_id, populate_existing=True)
     assert (expense.amount, expense.currency, expense.deleted_at) == (Decimal(20), "UAH", None)
+
+
+async def test_manual_entry_is_converted_to_the_base_currency(
+    session: AsyncSession, service: ReceiptService, user: User
+) -> None:
+    await RateRepository(session).save(date.today(), {"USD": Decimal("40.00")})
+    receipt = await service.get(user.id, await upload(service, user))
+    receipt.status = ReceiptStatus.FAILED
+
+    first = await service.enter_manually(user, receipt.id, Decimal("5.00"), "USD")
+    expense_id = await service.expense_id(first)
+    assert expense_id is not None
+    expense = await session.get_one(Expense, expense_id, populate_existing=True)
+    assert expense.amount_base == Decimal("200.00")
+
+    await service.enter_manually(user, receipt.id, Decimal("7.00"))  # in the user's own currency
+    expense = await session.get_one(Expense, expense_id, populate_existing=True)
+    assert expense.amount_base == Decimal("7.00")
 
 
 async def test_receipt_being_processed_cannot_be_deleted(

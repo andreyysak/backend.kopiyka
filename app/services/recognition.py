@@ -20,6 +20,7 @@ from app.db.models import (
 from app.receipts.errors import RecognitionError
 from app.receipts.extractors.base import ExtractedReceipt
 from app.services.categorizer import Categorizer
+from app.services.currency import CurrencyService
 
 # Column limits: anything larger is a misreading, not a purchase
 MAX_AMOUNT = Decimal("9999999999.99")
@@ -143,6 +144,7 @@ class RecognitionService:
             expense.category_id = await self.categorizer.choose(
                 user.id, expense.merchant, [item.name for item in found.items]
             )
+        await CurrencyService(self.session).apply(expense, user)
         await self.session.flush()
 
 

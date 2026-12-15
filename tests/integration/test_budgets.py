@@ -23,6 +23,7 @@ def spend(
         category_id=category.id if category else None,
         amount=Decimal(amount),
         currency=currency,
+        amount_base=Decimal(amount) if currency == user.default_currency else None,
         spent_at=at,
         source=ExpenseSource.MANUAL_BOT,
     )
