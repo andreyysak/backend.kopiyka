@@ -1,0 +1,28 @@
+[Unit]
+Description=Kopiyka API, Telegram bot and receipt worker
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=kopiyka
+Group=kopiyka
+WorkingDirectory=/opt/kopiyka
+EnvironmentFile=/etc/kopiyka/kopiyka.env
+# ONE worker: the bot polling/webhook and the receipt worker live in this process,
+# so several processes would run everything twice
+ExecStart=/opt/kopiyka/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --workers 1
+Restart=on-failure
+RestartSec=5
+# Receipts in progress are put back in the queue within this time
+TimeoutStopSec=45
+
+# The service writes only where it must
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/kopiyka
+
+[Install]
+WantedBy=multi-user.target
