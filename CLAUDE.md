@@ -30,6 +30,7 @@ uv run alembic revision --autogenerate -m "msg" # new migration
 uv run alembic upgrade head                     # apply migrations
 uv run python -m app.scripts.seed               # idempotent default categories
 uv run python -m app.scripts.export_openapi > openapi.json  # contract for the Angular client
+uv run python -m app.scripts.seed_demo          # dev only: demo data + a one-time web login link, no bot needed
 
 uv run pytest                                   # all tests (needs local DB kopiyka_test)
 uv run pytest --cov                             # with a coverage report
